@@ -104,14 +104,27 @@
 
   /* ---------------- 草稿区 ---------------- */
   const DRAFT_KEY = 'comic-studio-drafts-v1';
+  const CUR_DRAFT_KEY = 'comic-studio-cur-draft';
   const DRAFT_MAX = 30;
   let drafts = [];
+  let currentDraftId = null;        // 当前正在编辑的草稿：保存时更新它，而不是新增一条
 
   function loadDrafts() {
     try {
       const arr = JSON.parse(localStorage.getItem(DRAFT_KEY) || '[]');
       drafts = Array.isArray(arr) ? arr.filter(d => d && d.id && Array.isArray(d.panels)) : [];
     } catch { drafts = []; }
+    const cur = localStorage.getItem(CUR_DRAFT_KEY);
+    currentDraftId = drafts.some(d => d.id === cur) ? cur : null;
+    if (currentDraftId) {
+      const input = $('#draftName');
+      if (input) input.value = drafts.find(d => d.id === currentDraftId).name;
+    }
+  }
+  /* 记住正在编辑哪条草稿，刷新后继续编辑同一条 */
+  function persistCurDraft() {
+    if (currentDraftId) localStorage.setItem(CUR_DRAFT_KEY, currentDraftId);
+    else localStorage.removeItem(CUR_DRAFT_KEY);
   }
   function saveDrafts() {
     try {
@@ -148,7 +161,8 @@
     box.innerHTML = drafts.map(d => {
       const st = draftStats(d.panels);
       const tip = `${d.name} · ${st.items} 个素材 · ${st.caps} 格描述 · ${fmtTime(d.ts)}，点击载入`;
-      return `<div class="draft" data-id="${d.id}" title="${escapeHtml(tip)}">
+      const on = d.id === currentDraftId ? ' on' : '';
+      return `<div class="draft${on}" data-id="${d.id}" title="${escapeHtml(tip)}">
         <div class="draft-top">
           <div class="draft-name">${escapeHtml(d.name)}</div>
           <div class="draft-ops">
@@ -156,10 +170,18 @@
             <button class="mini del" data-act="delete">删除</button>
           </div>
         </div>
-        <div class="draft-meta">${st.items} 素材 · ${fmtTime(d.ts)}</div>
+        <div class="draft-meta">${st.items} 素材 · ${fmtTime(d.ts)}${d.id === currentDraftId ? ' · 编辑中' : ''}</div>
       </div>`;
     }).join('');
+    updateSaveBtn();
     updateDraftStatus();
+  }
+
+  /* 保存按钮：编辑已有草稿时显示「更新草稿」 */
+  function updateSaveBtn() {
+    const btn = $('#btnSaveDraft');
+    if (!btn) return;
+    btn.textContent = drafts.some(d => d.id === currentDraftId) ? '更新草稿' : '保存';
   }
 
   /* 当前画布概况，方便对照草稿 */
@@ -167,36 +189,58 @@
     const el = $('#draftCur');
     if (!el) return;
     const st = draftStats(state.panels);
-    el.textContent = `当前画布：${st.items} 个素材 · ${st.caps} 格描述`;
+    const cur = drafts.find(d => d.id === currentDraftId);
+    el.textContent = `当前画布：${st.items} 个素材 · ${st.caps} 格描述`
+      + (cur ? `　（正在编辑「${cur.name}」，保存会更新它）` : '');
   }
 
+  /* 保存草稿：有正在编辑的草稿就原地更新它，没有才新增 */
   function saveDraft() {
     const input = $('#draftName');
-    const name = input.value.trim() || defaultDraftName();
-    const exist = drafts.find(d => d.name === name);
-    if (exist) {
-      if (!confirm(`已存在同名草稿「${name}」，用当前画布覆盖它？`)) return;
-      exist.panels = clonePanels(state.panels);
-      exist.ts = Date.now();
+    const cur = drafts.find(d => d.id === currentDraftId);
+    const name = input.value.trim() || (cur ? cur.name : defaultDraftName());
+
+    if (cur) {
+      const dup = drafts.find(d => d.id !== cur.id && d.name === name);
+      if (dup) { alert(`已存在同名草稿「${name}」，请换个名字`); return; }
+      cur.name = name;
+      cur.panels = clonePanels(state.panels);
+      cur.ts = Date.now();
     } else {
-      if (drafts.length >= DRAFT_MAX) { alert(`草稿最多 ${DRAFT_MAX} 条，请先删除旧草稿`); return; }
-      drafts.unshift({ id: uid(), name, ts: Date.now(), panels: clonePanels(state.panels) });
+      const exist = drafts.find(d => d.name === name);
+      if (exist) {
+        if (!confirm(`已存在同名草稿「${name}」，用当前画布覆盖它？`)) return;
+        exist.panels = clonePanels(state.panels);
+        exist.ts = Date.now();
+        currentDraftId = exist.id;
+      } else {
+        if (drafts.length >= DRAFT_MAX) { alert(`草稿最多 ${DRAFT_MAX} 条，请先删除旧草稿`); return; }
+        const d = { id: uid(), name, ts: Date.now(), panels: clonePanels(state.panels) };
+        drafts.unshift(d);
+        currentDraftId = d.id;
+      }
     }
     saveDrafts();
-    input.value = '';
+    persistCurDraft();
+    input.value = name;
     renderDrafts();
     const btn = $('#btnSaveDraft');
     btn.textContent = '已保存';
-    setTimeout(() => { btn.textContent = '保存'; }, 1200);
+    setTimeout(updateSaveBtn, 1200);
   }
 
+  /* 载入草稿：进入「编辑这条草稿」状态，保存时更新它 */
   function loadDraft(id) {
     const d = drafts.find(x => x.id === id);
     if (!d) return;
     snapshot();                       // 载入可 ⌘Z 撤销
     state.panels = clonePanels(d.panels);
     state.sel = null;
-    renderAll(); save();
+    currentDraftId = d.id;
+    const input = $('#draftName');
+    if (input) input.value = d.name;
+    persistCurDraft();
+    renderAll(); save(); renderDrafts();
   }
 
   function renameDraft(id) {
@@ -207,6 +251,10 @@
     const n = name.trim();
     if (!n) return;
     d.name = n;
+    if (d.id === currentDraftId) {
+      const input = $('#draftName');
+      if (input) input.value = n;
+    }
     saveDrafts(); renderDrafts();
   }
 
@@ -215,7 +263,21 @@
     if (!d) return;
     if (!confirm(`删除草稿「${d.name}」？此操作不可撤销。`)) return;
     drafts = drafts.filter(x => x.id !== id);
-    saveDrafts(); renderDrafts();
+    if (d.id === currentDraftId) {
+      currentDraftId = null;
+      const input = $('#draftName');
+      if (input) input.value = '';
+    }
+    saveDrafts(); persistCurDraft(); renderDrafts();
+  }
+
+  /* 画布内容被整体替换（新画布 / 示例 / 导入）时，脱离当前草稿，保存将新增一条 */
+  function detachDraft() {
+    currentDraftId = null;
+    const input = $('#draftName');
+    if (input) input.value = '';
+    persistCurDraft();
+    renderDrafts();
   }
 
   /* 左栏页签：素材库 / 草稿 */
@@ -794,6 +856,7 @@
           })),
         }));
         state.sel = null;
+        detachDraft();
         renderAll(); save();
       } catch (err) { alert('导入失败：' + err.message); }
     };
@@ -818,6 +881,7 @@
     snapshot();
     state.panels = Array.from({ length: 4 }, () => ({ items: [], caption: '' }));
     state.sel = null;
+    detachDraft();
     renderAll(); save();
     const first = document.querySelector('.caption[data-panel="0"]');
     if (first) first.focus();
@@ -829,6 +893,7 @@
     snapshot();
     state.panels.forEach(p => { p.items = []; });
     state.sel = null;
+    detachDraft();
     renderAll(); save();
   }
   /* ---------------- 示例 ---------------- */

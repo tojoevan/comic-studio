@@ -168,6 +168,9 @@ body.is-dragging .bubble{cursor:grabbing}
   border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;transition:.15s;
 }
 .draft:hover{border-color:var(--accent);box-shadow:var(--shadow)}
+/* 正在编辑的草稿：高亮 + 左侧标记，保存会更新它而不是新增 */
+.draft.on{border-color:var(--accent);background:#f2f7ff}
+.draft.on .draft-name{color:var(--accent)}
 .draft-top{display:flex;align-items:center;gap:6px}
 .draft-name{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .draft-meta{font-size:10px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
