@@ -80,6 +80,23 @@ ssh -p YOUR_SSH_PORT root@YOUR_SERVER_IP 'chown -R www:www /www/wwwroot/old.your
 > 但仍建议发布后核对 `data/comic.db` 还在。
 > ⚠️ 面板的「重启」按钮是唯一的重启方式；不要用 `nohup` 手工拉起进程。
 
+### 面板「重启」等价操作（应急用）
+
+面板的启停脚本在 `/www/server/nodejs/vhost/scripts/comic_example_com.sh`，
+本质是 `npm run start` + 写 pid 文件。等价的手工重启（仅在面板不可用时）：
+
+```bash
+ssh -p YOUR_SSH_PORT root@YOUR_SERVER_IP 'bash -s' <<'REMOTE'
+OLDPID=$(cat /www/server/nodejs/vhost/pids/comic_example_com.pid 2>/dev/null)
+[ -n "$OLDPID" ] && { pkill -P "$OLDPID"; kill "$OLDPID"; }
+pkill -f "npm run start"; pkill -f "node server.js"; sleep 2
+su -s /bin/bash www -c "bash /www/server/nodejs/vhost/scripts/comic_example_com.sh"
+sleep 3; ps -ef | grep -E "npm run start|node server.js" | grep -v grep
+REMOTE
+```
+
+必须以 `www` 用户启动（脚本里已固化），否则 SQLite 文件的属主会变。
+
 ## 证书
 
 - **由宝塔面板签发并自动续期**（Let's Encrypt，CN = `your-domain.example.com`，
@@ -105,13 +122,50 @@ ssh -p YOUR_SSH_PORT root@YOUR_SERVER_IP 'chown -R www:www /www/wwwroot/old.your
 
 备份：`/root/backup-comic-cert-cleanup-<时间戳>/`（路径亦记于 `/root/.last-comic-cleanup-backup`）。
 
+## 会话鉴权（标准方案）
+
+**凭据只有一份**：服务端登录/注册时下发的 `HttpOnly Cookie`（`comic_token`）。
+前端 JS 不持有、不保存任何 token。
+
+| 层 | 机制 | 说明 |
+|---|---|---|
+| 凭据传输 | `Set-Cookie: comic_token=…; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=2592000` | `HttpOnly` = JS 读不到；`Secure` = 只走 HTTPS（本地 http 调试自动省略）；`SameSite=Lax` = 跨站不携带 |
+| 前端请求 | `fetch(path, { credentials: 'same-origin' })` | 浏览器自动带 cookie，**不需要拼 `Authorization` 头** |
+| 图片请求 | `<img src="/api/assets/xxx/image">` | 浏览器直接发起、无法加自定义头，靠同一枚 cookie 鉴权 |
+| 服务端校验 | `authUser()` 先查 cookie，再兼容 `Authorization: Bearer`（仅供 curl 调试） | Bearer 兼容分支保留但**不是主通道** |
+| 滑动续期 | 每次成功鉴权重新下发 cookie，30 天空闲有效期 | 图片接口不重复下发，避免几十个并发请求各带一个 `Set-Cookie` |
+| 绝对上限 | `sessions.exp` 列（90 天），到点强制失效并删行 | 老库用 `ALTER TABLE` 迁移并回填 |
+| CSRF 防护 | `SameSite=Lax`（浏览器层）+ 写操作校验 `Origin` 是否与 `Host` 同源（服务端层） | 无 `Origin` 头的非浏览器客户端（curl）放行 |
+
+### 为什么是单一凭据
+
+早期版本是**双通道**：Bearer token 存 `localStorage` + HttpOnly cookie 供图片请求。
+两份凭据各自过期，会出现「cookie 过期但本地 token 还在」的窗口——此时前端显示已登录，
+但用户上传的素材 `<img src>` 全部 401 裂开，且没有任何提示。
+
+改成单一凭据后，这个窗口**在结构上不存在**：只有一枚 cookie，它有效就全有效，
+它失效就整体回到登录门。
+
+### 运维含义
+
+- **不要在 `localStorage` 里找 token**——没有了。前端鉴权状态一律以 `GET /api/me`
+  的返回为准（200 = 已登录，401 = 未登录）。
+- **登出**：`POST /api/logout` 会删掉 `sessions` 行并用 `Max-Age=0` 清掉浏览器 cookie，
+  前端无需清理任何本地存储。
+- **强制下线某个用户**：
+  ```bash
+  sqlite3 /www/wwwroot/old.your-domain.example.com/data/comic.db \
+    "DELETE FROM sessions WHERE owner=(SELECT id FROM users WHERE username='xxx');"
+  ```
+  下次该用户的请求会收到 401 并被清掉 cookie。
+- **本地 http 调试**时 cookie 不带 `Secure`（服务端按 `X-Forwarded-Proto`/`X-Scheme`
+  判断），线上反代后自动带上。
+
 ## 已知的运维边界
 
 - **没有速率限制**：登录/注册接口无防爆破。公网暴露前建议在 Nginx 加
   `limit_req`（`http` 块 `limit_req_zone $binary_remote_addr zone=comic:10m rate=5r/m;`）。
 - **没有验证码**：同上。
 - **密码无找回**：只能删库重注册（`DELETE FROM users WHERE username='xxx'`）。
-- **前端鉴权只认 localStorage 的 token**：HttpOnly cookie 只供 `<img src>` 图片请求用，
-  不承担前端登录态。刷新页面靠 localStorage 持久化。
 - **删素材不清理引用**：删掉已用于画布的素材后，画布仍保留该 `assetId`，渲染会缺图。
 - **单机 SQLite**：无异地备份。备份建议 `sqlite3 data/comic.db ".backup"` 后再 rsync。
