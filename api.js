@@ -1,24 +1,30 @@
 /* 四格漫画工作台 —— 前端 API 客户端 + 登录门
-   服务端提供账号与 SQLite 持久化；未登录时不进入工作台 */
+   服务端提供账号与 SQLite 持久化；未登录时不进入工作台
+
+   会话凭据只有一份：服务端下发的 HttpOnly Cookie。
+   浏览器对同源请求自动携带，JS 既读不到也无需保存；
+   这样 API 与 <img src> 图片请求共用同一套鉴权，不会各有一半过期。 */
 (() => {
   'use strict';
-  const TOKEN_KEY = 'comic-studio-token';
-  const USER_KEY = 'comic-studio-user';
 
   const API = {
-    token: localStorage.getItem(TOKEN_KEY) || '',
     user: null,
     async req(method, path, body) {
       const headers = {};
       if (body !== undefined) headers['Content-Type'] = 'application/json';
-      if (API.token) headers['Authorization'] = 'Bearer ' + API.token;
       let res, data = {}, raw = '';
       try {
-        res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+        /* credentials: 'same-origin' 是 fetch 的默认值，显式写出来是为了
+           让人一眼看出「凭据靠 cookie 自动带」，而不是靠手动塞请求头 */
+        res = await fetch(path, {
+          method, headers,
+          credentials: 'same-origin',
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
       } catch { throw new Error('连不上服务端，请确认 node server.js 正在运行'); }
       try { raw = await res.text(); data = JSON.parse(raw); } catch { /* 非 JSON 响应 */ }
       if (!res.ok) {
-        if (res.status === 401) API.token = '';
+        if (res.status === 401) API.user = null;
         let msg = data.error;
         if (!msg) {
           /* 非 JSON 的错误响应：真服务一律返回 JSON，这说明请求打到了
@@ -52,7 +58,6 @@
     deleteAsset(id) { return API.req('DELETE', '/api/assets/' + encodeURIComponent(id)); },
   };
   window.API = API;
-  try { API.user = JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { API.user = null; }
 
   /* ---------------- 登录门 ---------------- */
   const $ = s => document.querySelector(s);
@@ -96,10 +101,9 @@
     submitBtn.textContent = '处理中…';
     try {
       const r = mode === 'login' ? await API.login(username, password) : await API.register(username, password);
-      API.token = r.token;
+      /* 登录/注册的响应已经通过 Set-Cookie 下发了会话凭据，
+         前端什么都不用存 —— 这是单一凭据方案的关键 */
       API.user = r.user;
-      localStorage.setItem(TOKEN_KEY, API.token);
-      localStorage.setItem(USER_KEY, JSON.stringify(API.user));
       passInput.value = '';
       gate.hidden = true;
       showError('');
@@ -115,17 +119,15 @@
     updateSubmitBtn();
   }
 
-  /* 有 token 就先试一次；失效则回到登录门 */
+  /* 恢复登录态：直接问服务端要 /api/me。
+     同源 fetch 会自动带上 HttpOnly cookie，不需要本地任何凭据。 */
   async function tryRestore() {
-    if (!API.token) return false;
     try {
       const r = await API.me();
       API.user = r.user;
       return true;
     } catch {
-      API.token = '';
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(USER_KEY);
+      API.user = null;
       return false;
     }
   }

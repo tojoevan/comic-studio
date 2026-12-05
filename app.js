@@ -1388,9 +1388,9 @@
     }
   });
   $('#btnLogout').addEventListener('click', async () => {
+    /* 服务端会删掉会话并通过 Set-Cookie 清掉浏览器里的 cookie，
+       前端没有任何本地凭据需要清理 */
     try { await API.logout(); } catch { /* 忽略 */ }
-    localStorage.removeItem('comic-studio-token');
-    localStorage.removeItem('comic-studio-user');
     location.reload();
   });
 

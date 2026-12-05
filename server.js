@@ -26,6 +26,12 @@ function readPort() {
 const PORT = readPort();
 const MAX_BODY = 12 * 1024 * 1024;   // 上传素材用 base64，留足余量
 
+/* 会话有效期（秒 / 毫秒）
+   COOKIE_MAX_AGE：cookie 的空闲超时，滑动续期（每次成功鉴权都重新下发）
+   SESSION_ABS_MAX：服务端会话的绝对上限，防止无限累积 */
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 30;      // 30 天空闲
+const SESSION_ABS_MAX = 90 * 24 * 60 * 60 * 1000;  // 90 天绝对
+
 /* ---------------- 数据库 ---------------- */
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const db = new DatabaseSync(path.join(DATA_DIR, 'comic.db'));
@@ -41,7 +47,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS sessions(
     token TEXT PRIMARY KEY,
     owner INTEGER NOT NULL,
-    ts INTEGER NOT NULL
+    ts INTEGER NOT NULL,
+    exp INTEGER
   );
   CREATE TABLE IF NOT EXISTS canvases(
     owner INTEGER PRIMARY KEY,
@@ -72,12 +79,17 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_assets_owner ON assets(owner);
 `);
 
+/* 老库迁移：sessions 增加 exp 列（绝对过期时间戳） */
+try { db.exec('ALTER TABLE sessions ADD COLUMN exp INTEGER'); } catch { /* 已存在 */ }
+/* 历史会话没有 exp，按创建时间补一个绝对过期点 */
+db.exec('UPDATE sessions SET exp = ts + ' + SESSION_ABS_MAX + ' WHERE exp IS NULL');
+
 const q = {
   userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
   userById: db.prepare('SELECT id, username FROM users WHERE id = ?'),
   insertUser: db.prepare('INSERT INTO users (username, pass_hash, salt, ts) VALUES (?, ?, ?, ?)'),
-  insertSession: db.prepare('INSERT INTO sessions (token, owner, ts) VALUES (?, ?, ?)'),
-  sessionByToken: db.prepare('SELECT owner FROM sessions WHERE token = ?'),
+  insertSession: db.prepare('INSERT INTO sessions (token, owner, ts, exp) VALUES (?, ?, ?, ?)'),
+  sessionByToken: db.prepare('SELECT owner, exp FROM sessions WHERE token = ?'),
   delSession: db.prepare('DELETE FROM sessions WHERE token = ?'),
   canvas: db.prepare('SELECT panels, opts FROM canvases WHERE owner = ?'),
   putCanvas: db.prepare('INSERT INTO canvases (owner, panels, opts, ts) VALUES (?, ?, ?, ?) ON CONFLICT(owner) DO UPDATE SET panels=excluded.panels, opts=excluded.opts, ts=excluded.ts'),
@@ -113,29 +125,45 @@ function seedAssets() {
 }
 
 /* ---------------- 认证 ---------------- */
+/* 标准方案：单一 HttpOnly Cookie 承载会话。
+   前端不保存 token，浏览器对同源请求自动带上 cookie；
+   <img src> 这类浏览器直接发起的请求也因此能通过鉴权。
+   保留 Bearer 头解析是为了兼容旧的本地调试方式，不作为主通道。 */
 const hashPassword = (pwd, salt) =>
   crypto.scryptSync(pwd, salt, 64).toString('hex');
 function newToken() { return crypto.randomBytes(32).toString('hex'); }
 
+function tokenFromCookie(req) {
+  const c = req.headers.cookie || '';
+  const cm = /(?:^|;\s*)comic_token=([A-Za-z0-9]+)/.exec(c);
+  return cm ? cm[1] : null;
+}
+function tokenFromHeader(req) {
+  const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+  return m ? m[1] : null;
+}
+
+/* 返回 { user, token } 或 null。token 一并返回，是为了让调用方
+   能做滑动续期（把 cookie 的过期时间往后推）。 */
 function authUser(req) {
-  let token = null;
-  const h = req.headers.authorization || '';
-  const m = /^Bearer\s+(.+)$/i.exec(h);
-  if (m) token = m[1];
-  else {
-    /* <img src> 这类浏览器直接发起的请求不会带 Authorization 头，
-       所以登录时同时下发一个 HttpOnly cookie，图片请求靠它鉴权 */
-    const c = req.headers.cookie || '';
-    const cm = /(?:^|;\s*)comic_token=([A-Za-z0-9]+)/.exec(c);
-    if (cm) token = cm[1];
-  }
+  let token = tokenFromCookie(req) || tokenFromHeader(req);
   if (!token) return null;
   const row = q.sessionByToken.get(token);
   if (!row) return null;
-  return q.userById.get(row.owner) || null;
+  /* 服务端会话的绝对过期：到点即失效，不管 cookie 还在不在 */
+  if (row.exp && row.exp < Date.now()) {
+    q.delSession.run(token);
+    return null;
+  }
+  const user = q.userById.get(row.owner) || null;
+  if (!user) return null;
+  return { user, token };
 }
-const cookie = (token, maxAge) =>
-  `comic_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+
+/* HttpOnly + SameSite=Lax + Secure：JS 读不到、跨站不携带、
+   只走 HTTPS。Max-Age 每次成功鉴权都重新下发，实现滑动续期。 */
+const cookie = (token, maxAge, secure) =>
+  `comic_token=${token}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}; Max-Age=${maxAge}`;
 
 /* ---------------- HTTP 辅助 ---------------- */
 const MIME = {
@@ -180,6 +208,28 @@ function assetOut(row, req) {
 }
 
 /* ---------------- API ---------------- */
+
+/* 判断这次请求是不是走 HTTPS。直连是明文，反代后面看 X-Forwarded-Proto / X-Scheme。
+   cookie 的 Secure 标志按此决定：线上加，本地 http 调试不加。 */
+function isHttps(req) {
+  if (req.socket && req.socket.encrypted) return true;
+  const p = String(req.headers['x-forwarded-proto'] || req.headers['x-scheme'] || '')
+    .split(',')[0].trim().toLowerCase();
+  return p === 'https';
+}
+
+/* 同源校验：写操作（POST/PUT/DELETE）检查 Origin 是否与 Host 同源。
+   SameSite=Lax 已经在浏览器层挡住了跨站写请求，这里是第二道防线。
+   没有 Origin 头的（非浏览器客户端，如 curl）放行。 */
+function originAllowed(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  let oHost;
+  try { oHost = new URL(origin).hostname.toLowerCase(); } catch { return false; }
+  const hHost = String(req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
+  return !!hHost && oHost === hHost;
+}
+
 async function handleAPI(req, res, url) {
   const p = url.pathname;
   const method = req.method;
@@ -188,6 +238,11 @@ async function handleAPI(req, res, url) {
      避免页面被静态服务器托管时只看到一个无解的 404 */
   if (p === '/api/ping' && method === 'GET') {
     return sendJSON(res, 200, { ok: true, service: 'comic-studio', time: Date.now() });
+  }
+
+  /* 写操作先过同源校验 */
+  if (method !== 'GET' && method !== 'HEAD' && !originAllowed(req)) {
+    return sendJSON(res, 403, { error: '跨站请求已拒绝' });
   }
 
   /* --- 账号 --- */
@@ -199,9 +254,12 @@ async function handleAPI(req, res, url) {
     if (q.userByName.get(name)) return sendJSON(res, 409, { error: '用户名已被占用' });
     const salt = crypto.randomBytes(16).toString('hex');
     const info = q.insertUser.run(name, hashPassword(String(password), salt), salt, Date.now());
+    const uid = Number(info.lastInsertRowid);
     const token = newToken();
-    q.insertSession.run(token, Number(info.lastInsertRowid), Date.now());
-    return sendJSON(res, 200, { token, user: { id: Number(info.lastInsertRowid), username: name } }, { 'Set-Cookie': cookie(token, 60 * 60 * 24 * 30) });
+    q.insertSession.run(token, uid, Date.now(), Date.now() + SESSION_ABS_MAX);
+    /* 只下发 cookie，不回传 token：JS 不需要也不该持有会话凭据 */
+    return sendJSON(res, 200, { user: { id: uid, username: name } },
+      { 'Set-Cookie': cookie(token, COOKIE_MAX_AGE, isHttps(req)) });
   }
 
   if (p === '/api/login' && method === 'POST') {
@@ -210,21 +268,33 @@ async function handleAPI(req, res, url) {
     if (!u) return sendJSON(res, 401, { error: '用户名或密码不正确' });
     if (hashPassword(String(password || ''), u.salt) !== u.pass_hash) return sendJSON(res, 401, { error: '用户名或密码不正确' });
     const token = newToken();
-    q.insertSession.run(token, u.id, Date.now());
-    return sendJSON(res, 200, { token, user: { id: u.id, username: u.username } }, { 'Set-Cookie': cookie(token, 60 * 60 * 24 * 30) });
+    q.insertSession.run(token, u.id, Date.now(), Date.now() + SESSION_ABS_MAX);
+    return sendJSON(res, 200, { user: { id: u.id, username: u.username } },
+      { 'Set-Cookie': cookie(token, COOKIE_MAX_AGE, isHttps(req)) });
   }
 
   if (p === '/api/logout' && method === 'POST') {
-    const h = req.headers.authorization || '';
-    const m = /^Bearer\s+(.+)$/i.exec(h);
-    if (m) q.delSession.run(m[1]);
-    return sendJSON(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+    const token = tokenFromCookie(req) || tokenFromHeader(req);
+    if (token) q.delSession.run(token);
+    return sendJSON(res, 200, { ok: true },
+      { 'Set-Cookie': cookie('', 0, isHttps(req)) });
   }
 
   /* 以下全部需要登录 */
-  const user = authUser(req);
-  if (!user) return sendJSON(res, 401, { error: '未登录' });
+  const sess = authUser(req);
+  if (!sess) {
+    /* 会话失效时顺手让浏览器丢掉过期 cookie，避免反复带废凭据 */
+    return sendJSON(res, 401, { error: '未登录' },
+      { 'Set-Cookie': cookie('', 0, isHttps(req)) });
+  }
+  const user = sess.user;
   const uid = user.id;
+
+  /* 滑动续期：只要用户还在用，就一直续 cookie 的空闲有效期。
+     图片接口是只读且并发量大，不重复下发。 */
+  if (!p.endsWith('/image')) {
+    res.setHeader('Set-Cookie', cookie(sess.token, COOKIE_MAX_AGE, isHttps(req)));
+  }
 
   if (p === '/api/me' && method === 'GET') {
     return sendJSON(res, 200, { user: { id: uid, username: user.username } });
