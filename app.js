@@ -39,6 +39,7 @@
           id: it.id || uid(),
           assetId: it.assetId,
           x: +it.x || 50, y: +it.y || 50, s: +it.s || 1,
+          rot: +it.rot || 0, flipX: !!it.flipX, flipY: !!it.flipY,
           bubble: {
             text: (it.bubble && it.bubble.text) || '',
             side: (it.bubble && it.bubble.side) || 'top',
@@ -285,6 +286,9 @@
       el.style.left = it.x + '%';
       el.style.top = it.y + '%';
       el.style.setProperty('--s', it.s);
+      el.style.setProperty('--rot', (it.rot || 0) + 'deg');
+      el.style.setProperty('--fx', it.flipX ? -1 : 1);
+      el.style.setProperty('--fy', it.flipY ? -1 : 1);
       el.innerHTML = `<div class="art" draggable="false" title="${a.name}">${assetHTML(a)}</div>`;
       art.appendChild(el);
     });
@@ -311,7 +315,8 @@
     const artEl = itemEl && itemEl.querySelector('.art');
     if (!el || !artEl) return;
     const pr = panelEl.getBoundingClientRect();
-    const ar = artEl.getBoundingClientRect();
+    // 素材尺寸用布局盒（offsetWidth），不用 getBoundingClientRect：旋转后后者是外接矩形，会让气泡偏移
+    const ar = { width: artEl.offsetWidth, height: artEl.offsetHeight };
     const br = el.getBoundingClientRect();
     const c = bubbleCenterPx(it, pr, ar, br);
     el.style.left = (c.x / pr.width * 100) + '%';
@@ -413,6 +418,19 @@
         <div class="ins-hint">可直接拖动画布上的素材与气泡调整位置</div>
       </div>
       <div class="ins-group">
+        <div class="ins-label">变换</div>
+        <div class="ins-row">
+          <label>旋转</label>
+          <input type="range" data-f="rot" min="-180" max="180" step="1" value="${it.rot || 0}">
+          <span class="muted" id="rotVal">${it.rot || 0}°</span>
+        </div>
+        <div class="ins-row">
+          <label>镜像</label>
+          <label class="chk"><input type="checkbox" data-f="flipX"${it.flipX ? ' checked' : ''}><span>水平</span></label>
+          <label class="chk"><input type="checkbox" data-f="flipY"${it.flipY ? ' checked' : ''}><span>垂直</span></label>
+        </div>
+      </div>
+      <div class="ins-group">
         <div class="ins-label">操作</div>
         <div class="btn-row">
           <button class="mini" data-act="bubble-empty">清空气泡</button>
@@ -425,14 +443,14 @@
 
   $('#inspectorBody').addEventListener('focusin', e => {
     const f = e.target.dataset.f;
-    if (f === 'bubble' || f === 's') e.target.dataset.snap = '0';
+    if (f === 'bubble' || f === 's' || f === 'rot') e.target.dataset.snap = '0';
   });
 
   $('#inspectorBody').addEventListener('input', e => {
     const f = e.target.dataset.f;
     const it = selectedItem();
     if (!f || !it) return;
-    if ((f === 'bubble' || f === 's') && e.target.dataset.snap !== '1') {
+    if ((f === 'bubble' || f === 's' || f === 'rot') && e.target.dataset.snap !== '1') {
       e.target.dataset.snap = '1';
       snapshot();
     }
@@ -446,16 +464,27 @@
       if (lbl) lbl.textContent = Math.round(it.s * 100) + '%';
       renderItems(state.sel.panel);
       save();
+    } else if (f === 'rot') {
+      it.rot = +e.target.value;
+      const lbl = $('#rotVal');
+      if (lbl) lbl.textContent = it.rot + '°';
+      renderItems(state.sel.panel);
+      save();
     }
   });
 
   $('#inspectorBody').addEventListener('change', e => {
-    if (e.target.dataset.f !== 'side') return;
+    const f = e.target.dataset.f;
     const it = selectedItem();
     if (!it) return;
-    snapshot();
-    it.bubble.side = e.target.value;
-    it.bubble.ox = null; it.bubble.oy = null;   // 回到四向吸附定位
+    if (f === 'side') {
+      snapshot();
+      it.bubble.side = e.target.value;
+      it.bubble.ox = null; it.bubble.oy = null;   // 回到四向吸附定位
+    } else if (f === 'flipX' || f === 'flipY') {
+      snapshot();
+      it[f] = e.target.checked;
+    } else return;
     renderItems(state.sel.panel);
     save();
   });
@@ -514,7 +543,7 @@
     const y = clamp((e.clientY - rect.top) / rect.height * 100, 0, 100);
 
     snapshot();
-    const item = { id: uid(), assetId: data.assetId, x, y, s: 1, bubble: { text: '', side: 'top' } };
+    const item = { id: uid(), assetId: data.assetId, x, y, s: 1, rot: 0, flipX: false, flipY: false, bubble: { text: '', side: 'top' } };
     state.panels[pi].items.push(item);
     state.sel = { panel: pi, id: item.id };
     renderAll();
@@ -755,6 +784,7 @@
           items: (p.items || []).map(it => ({
             id: it.id || uid(), assetId: it.assetId,
             x: +it.x || 50, y: +it.y || 50, s: +it.s || 1,
+            rot: +it.rot || 0, flipX: !!it.flipX, flipY: !!it.flipY,
             bubble: {
               text: (it.bubble && it.bubble.text) || '',
               side: (it.bubble && it.bubble.side) || 'top',
@@ -805,7 +835,8 @@
   function loadDemo() {
     snapshot();
     const mk = (assetId, x, y, s, text, side) => ({
-      id: uid(), assetId, x, y, s: s || 1, bubble: { text: text || '', side: side || 'top' },
+      id: uid(), assetId, x, y, s: s || 1, rot: 0, flipX: false, flipY: false,
+      bubble: { text: text || '', side: side || 'top' },
     });
     state.panels = [
       { caption: '早上 9:00，截稿日。', items: [mk('house', 18, 40, .9), mk('boy', 62, 55, 1.1, '今天一定要画完！')] },
@@ -890,7 +921,14 @@
           const ratio = (img.width || 1) / (img.height || 1);
           const dw = ratio >= 1 ? size : size * ratio;
           const dh = ratio >= 1 ? size / ratio : size;
-          ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+          // 变换顺序与画布 CSS 一致：rotate → scaleX/scaleY（矩阵 R·S）
+          ctx.save();
+          ctx.translate(cx, cy);
+          if (it.rot) ctx.rotate(it.rot * Math.PI / 180);
+          if (it.flipX) ctx.scale(-1, 1);
+          if (it.flipY) ctx.scale(1, -1);
+          ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+          ctx.restore();
         }
 
         // 气泡

@@ -122,6 +122,7 @@ body{
   width:calc(var(--art-base,88px) * var(--s,1));height:calc(var(--art-base,88px) * var(--s,1));
   cursor:grab;filter:drop-shadow(0 1px 2px rgba(0,0,0,.12));transition:filter .15s;
   -webkit-user-drag:none;user-select:none;
+  transform:rotate(var(--rot,0deg)) scaleX(var(--fx,1)) scaleY(var(--fy,1));
 }
 .item .art:active{cursor:grabbing}
 .item .art svg{width:100%;height:100%;display:block;pointer-events:none}
@@ -197,6 +198,10 @@ body.is-dragging .bubble{cursor:grabbing}
 }
 .ins-row input[type=range]{accent-color:var(--accent);height:30px;margin:0}
 .ins-row label{font-size:11px;color:var(--muted);flex:0 0 48px;line-height:1.4}
+/* 镜像复选框：覆盖 .ins-row label 的固定宽度 */
+.ins-row .chk{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font-size:11px;color:var(--ink);cursor:pointer;line-height:1.4}
+.ins-row .chk input{width:13px;height:13px;margin:0;accent-color:var(--accent);cursor:pointer}
+#rotVal{flex:0 0 38px;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 #sVal{flex:0 0 32px;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .btn-row{display:flex;gap:6px;flex-wrap:wrap}
 .mini{
