@@ -23,12 +23,26 @@
 <main class="layout">
   <aside class="palette">
     <div class="panel-head">
-      <h3>素材库</h3>
+      <div class="tabs">
+        <button class="tab on" data-tab="assets">素材库</button>
+        <button class="tab" data-tab="drafts">草稿<span class="badge" id="draftBadge" hidden></span></button>
+      </div>
       <span class="muted" id="assetCount"></span>
     </div>
-    <div class="cats" id="cats"></div>
-    <div class="palette-grid" id="paletteGrid"></div>
-    <p class="hint">拖动素材到右侧格子 → 选中素材后可在右栏加冒泡文字</p>
+    <div class="tab-body" data-panel="assets">
+      <div class="cats" id="cats"></div>
+      <div class="palette-grid" id="paletteGrid"></div>
+      <p class="hint">拖动素材到右侧格子 → 选中素材后可在右栏加冒泡文字</p>
+    </div>
+    <div class="tab-body" data-panel="drafts" hidden>
+      <div class="draft-save">
+        <input id="draftName" class="draft-input" placeholder="草稿名称，如「第一话 草稿A」" maxlength="40">
+        <button id="btnSaveDraft" class="btn primary">保存</button>
+      </div>
+      <div class="draft-cur" id="draftCur"></div>
+      <div class="draft-list" id="draftList"></div>
+      <p class="hint">草稿存在本机浏览器，刷新不丢。点草稿载入，点右侧「改名 / 删除」管理。</p>
+    </div>
   </aside>
 
   <section class="stage">

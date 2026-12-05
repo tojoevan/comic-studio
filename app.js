@@ -22,6 +22,7 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       localStorage.setItem(LS_KEY, JSON.stringify({ panels: state.panels }));
+      updateDraftStatus();
     }, 250);
   }
   function load() {
@@ -96,6 +97,151 @@
     if (!el) return;
     e.dataTransfer.setData('text/plain', JSON.stringify({ kind: 'new', assetId: el.dataset.asset }));
     e.dataTransfer.effectAllowed = 'copy';
+  });
+
+  /* ---------------- 草稿区 ---------------- */
+  const DRAFT_KEY = 'comic-studio-drafts-v1';
+  const DRAFT_MAX = 30;
+  let drafts = [];
+
+  function loadDrafts() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(DRAFT_KEY) || '[]');
+      drafts = Array.isArray(arr) ? arr.filter(d => d && d.id && Array.isArray(d.panels)) : [];
+    } catch { drafts = []; }
+  }
+  function saveDrafts() {
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(drafts));
+    } catch {
+      alert('草稿保存失败：浏览器存储空间不足，请先删除一些草稿');
+    }
+  }
+  const clonePanels = p => JSON.parse(JSON.stringify(p));
+  const pad2 = n => String(n).padStart(2, '0');
+  function fmtTime(ts) {
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+  function defaultDraftName() {
+    const d = new Date();
+    return `草稿 ${d.getMonth() + 1}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+  function draftStats(panels) {
+    const items = panels.reduce((n, p) => n + ((p.items && p.items.length) || 0), 0);
+    const caps = panels.filter(p => (p.caption || '').trim()).length;
+    return { items, caps };
+  }
+
+  function renderDrafts() {
+    const box = $('#draftList');
+    const badge = $('#draftBadge');
+    if (badge) { badge.textContent = drafts.length; badge.hidden = !drafts.length; }
+    if (!drafts.length) {
+      box.innerHTML = '<div class="empty">还没有草稿。<br>画到满意的一版，在上面点「保存」留个存档点。</div>';
+      updateDraftStatus();
+      return;
+    }
+    box.innerHTML = drafts.map(d => {
+      const st = draftStats(d.panels);
+      const tip = `${d.name} · ${st.items} 个素材 · ${st.caps} 格描述 · ${fmtTime(d.ts)}，点击载入`;
+      return `<div class="draft" data-id="${d.id}" title="${escapeHtml(tip)}">
+        <div class="draft-top">
+          <div class="draft-name">${escapeHtml(d.name)}</div>
+          <div class="draft-ops">
+            <button class="mini" data-act="rename">改名</button>
+            <button class="mini del" data-act="delete">删除</button>
+          </div>
+        </div>
+        <div class="draft-meta">${st.items} 素材 · ${fmtTime(d.ts)}</div>
+      </div>`;
+    }).join('');
+    updateDraftStatus();
+  }
+
+  /* 当前画布概况，方便对照草稿 */
+  function updateDraftStatus() {
+    const el = $('#draftCur');
+    if (!el) return;
+    const st = draftStats(state.panels);
+    el.textContent = `当前画布：${st.items} 个素材 · ${st.caps} 格描述`;
+  }
+
+  function saveDraft() {
+    const input = $('#draftName');
+    const name = input.value.trim() || defaultDraftName();
+    const exist = drafts.find(d => d.name === name);
+    if (exist) {
+      if (!confirm(`已存在同名草稿「${name}」，用当前画布覆盖它？`)) return;
+      exist.panels = clonePanels(state.panels);
+      exist.ts = Date.now();
+    } else {
+      if (drafts.length >= DRAFT_MAX) { alert(`草稿最多 ${DRAFT_MAX} 条，请先删除旧草稿`); return; }
+      drafts.unshift({ id: uid(), name, ts: Date.now(), panels: clonePanels(state.panels) });
+    }
+    saveDrafts();
+    input.value = '';
+    renderDrafts();
+    const btn = $('#btnSaveDraft');
+    btn.textContent = '已保存';
+    setTimeout(() => { btn.textContent = '保存'; }, 1200);
+  }
+
+  function loadDraft(id) {
+    const d = drafts.find(x => x.id === id);
+    if (!d) return;
+    snapshot();                       // 载入可 ⌘Z 撤销
+    state.panels = clonePanels(d.panels);
+    state.sel = null;
+    renderAll(); save();
+  }
+
+  function renameDraft(id) {
+    const d = drafts.find(x => x.id === id);
+    if (!d) return;
+    const name = prompt('草稿名称', d.name);
+    if (name === null) return;
+    const n = name.trim();
+    if (!n) return;
+    d.name = n;
+    saveDrafts(); renderDrafts();
+  }
+
+  function deleteDraft(id) {
+    const d = drafts.find(x => x.id === id);
+    if (!d) return;
+    if (!confirm(`删除草稿「${d.name}」？此操作不可撤销。`)) return;
+    drafts = drafts.filter(x => x.id !== id);
+    saveDrafts(); renderDrafts();
+  }
+
+  /* 左栏页签：素材库 / 草稿 */
+  function switchTab(name) {
+    $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    $$('.tab-body').forEach(b => { b.hidden = b.dataset.panel !== name; });
+    $('#assetCount').hidden = name !== 'assets';
+  }
+
+  $('.tabs').addEventListener('click', e => {
+    const t = e.target.closest('.tab');
+    if (!t) return;
+    switchTab(t.dataset.tab);
+  });
+  $('#btnSaveDraft').addEventListener('click', saveDraft);
+  $('#draftName').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); saveDraft(); }
+  });
+  $('#draftList').addEventListener('click', e => {
+    const row = e.target.closest('.draft');
+    if (!row) return;
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      e.stopPropagation();
+      if (act.dataset.act === 'rename') renameDraft(row.dataset.id);
+      else deleteDraft(row.dataset.id);
+      return;
+    }
+    loadDraft(row.dataset.id);
   });
 
   /* ---------------- 面板渲染 ---------------- */
@@ -821,7 +967,9 @@
   /* ---------------- 启动 ---------------- */
   renderPalette();
   if (!load()) loadDemo();
+  loadDrafts();
   renderAll();
+  renderDrafts();
   fitComic();
   const firstPanel = document.querySelector('.panel');
   if (firstPanel) artRO.observe(firstPanel);
