@@ -85,6 +85,13 @@ body{
 .asset svg{width:34px;height:34px;display:block;margin:0 auto}
 .asset img{width:34px;height:34px;display:block;margin:0 auto;object-fit:contain}
 .asset span{display:block;font-size:10px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 实拍裁剪版素材：加虚线边框 + 角标，与手绘 SVG 版区分 */
+.asset.photo{border-style:dashed;border-color:#c8b8a8;position:relative}
+.asset.photo::after{
+  content:'实拍';position:absolute;top:2px;right:2px;
+  font-size:8px;line-height:1.4;padding:0 3px;border-radius:3px;
+  background:#f3e2cf;color:#8a6a45;letter-spacing:-.5px;
+}
 
 /* ---------- 画布 ---------- */
 .stage{overflow:hidden;padding:20px;display:flex;justify-content:center;align-items:center}

@@ -82,7 +82,7 @@
 
     const list = curCat === '全部' ? ASSETS : ASSETS.filter(a => a.cat === curCat);
     $('#paletteGrid').innerHTML = list.map(a => `
-      <div class="asset" draggable="true" data-asset="${a.id}" title="${a.name}">
+      <div class="asset${a.img ? ' photo' : ''}" draggable="true" data-asset="${a.id}" title="${a.name}${a.img ? '（实拍裁剪）' : ''}">
         ${assetHTML(a)}<span>${a.name}</span>
       </div>`).join('');
   }
