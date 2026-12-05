@@ -1,0 +1,14 @@
+{
+  "name": "comic-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "四格漫画工作台：素材库拖放 + 整幅设置 + 用户登录 + SQLite 持久化",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {}
+}

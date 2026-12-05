@@ -1,6 +1,8 @@
 /* 四格漫画工作台 —— 本地服务端：静态文件 + 账号 + SQLite 持久化
    零 npm 依赖：node:http + node:sqlite（Node 22+ 自带）
-   启动：node server.js   （默认 8788，可用 PORT 环境变量覆盖） */
+   启动：node server.js
+   端口优先级：PORT 环境变量 > port.conf 文件 > 8788
+   （宝塔 Node 项目管理器不支持自定义环境变量，只能走 port.conf） */
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,7 +12,18 @@ const { DatabaseSync } = require('node:sqlite');
 
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
-const PORT = Number(process.env.PORT || 8788);
+
+function readPort() {
+  if (process.env.PORT) return Number(process.env.PORT);
+  // 宝塔：项目根目录放 port.conf，内容就是端口号
+  try {
+    const txt = fs.readFileSync(path.join(ROOT, 'port.conf'), 'utf8').trim();
+    const n = Number(txt);
+    if (n > 0 && n < 65536) return n;
+  } catch { /* 没有配置文件就用默认值 */ }
+  return 8788;
+}
+const PORT = readPort();
 const MAX_BODY = 12 * 1024 * 1024;   // 上传素材用 base64，留足余量
 
 /* ---------------- 数据库 ---------------- */
