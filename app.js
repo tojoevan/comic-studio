@@ -178,7 +178,7 @@
           <div class="ins-label">操作</div>
           <div class="btn-row">
             <button class="mini" data-act="demo">载入示例</button>
-            <button class="mini" data-act="clear">清空全部</button>
+            <button class="mini" data-act="clear">清空素材</button>
           </div>
         </div>`;
       return;
@@ -216,16 +216,17 @@
 
   $('#inspectorBody').addEventListener('focusin', e => {
     const f = e.target.dataset.f;
-    if ((f === 'bubble' || f === 's') && !e.target.dataset.snap) {
-      e.target.dataset.snap = '1';
-      snapshot();
-    }
+    if (f === 'bubble' || f === 's') e.target.dataset.snap = '0';
   });
 
   $('#inspectorBody').addEventListener('input', e => {
     const f = e.target.dataset.f;
     const it = selectedItem();
     if (!f || !it) return;
+    if ((f === 'bubble' || f === 's') && e.target.dataset.snap !== '1') {
+      e.target.dataset.snap = '1';
+      snapshot();
+    }
     if (f === 'bubble') {
       it.bubble.text = e.target.value;
       renderItems(state.sel.panel);
@@ -255,7 +256,7 @@
     const act = btn.dataset.act;
     const it = selectedItem();
     if (act === 'demo') { loadDemo(); return; }
-    if (act === 'clear') { clearAll(); return; }
+    if (act === 'clear') { clearAssets(); return; }
     if (!it) return;
     snapshot();
     const p = state.panels[state.sel.panel];
@@ -363,8 +364,11 @@
     const commit = () => {
       if (ta.dataset.done) return;
       ta.dataset.done = '1';
-      snapshot();
-      it.bubble.text = ta.value.trim();
+      const val = ta.value.trim();
+      if (val !== it.bubble.text) {        // 文字没变就不产生快照
+        snapshot();
+        it.bubble.text = val;
+      }
       renderItems(+item.dataset.panel);
       renderInspector();
       save();
@@ -385,11 +389,15 @@
   /* ---------------- 文字描述 ---------------- */
   comic.addEventListener('focusin', e => {
     const ta = e.target.closest('.caption');
-    if (ta && !ta.dataset.snap) { ta.dataset.snap = '1'; snapshot(); }
+    if (ta) ta.dataset.snap = '0';          // 本轮尚未产生快照
   });
   comic.addEventListener('input', e => {
     const ta = e.target.closest('.caption');
     if (!ta) return;
+    if (ta.dataset.snap !== '1') {           // 只在真正改动时快照一次
+      ta.dataset.snap = '1';
+      snapshot();
+    }
     state.panels[+ta.dataset.panel].caption = ta.value;
     save();
   });
@@ -415,7 +423,8 @@
   });
 
   /* ---------------- 顶栏动作 ---------------- */
-  $('#btnClear').addEventListener('click', clearAll);
+  $('#btnClear').addEventListener('click', clearAssets);
+  $('#btnNew').addEventListener('click', newCanvas);
   $('#btnDemo').addEventListener('click', loadDemo);
   $('#btnExportJson').addEventListener('click', () => {
     download('comic.json', JSON.stringify({ panels: state.panels }, null, 2), 'application/json');
@@ -456,13 +465,26 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  function clearAll() {
+  /* 新建画布：清空四格内容与描述，回到空白画布 */
+  function newCanvas() {
+    const hasContent = state.panels.some(p => p.items.length || p.caption.trim());
+    if (hasContent && !confirm('新建画布会清空当前四格内容与文字描述，确定继续？\n（可用 ⌘Z 撤销）')) return;
     snapshot();
     state.panels = Array.from({ length: 4 }, () => ({ items: [], caption: '' }));
     state.sel = null;
     renderAll(); save();
+    const first = document.querySelector('.caption[data-panel="0"]');
+    if (first) first.focus();
   }
 
+  /* 清空素材：只删素材，保留每格的文字描述 */
+  function clearAssets() {
+    if (!state.panels.some(p => p.items.length)) return;
+    snapshot();
+    state.panels.forEach(p => { p.items = []; });
+    state.sel = null;
+    renderAll(); save();
+  }
   /* ---------------- 示例 ---------------- */
   function loadDemo() {
     snapshot();
