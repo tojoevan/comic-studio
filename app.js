@@ -7,7 +7,18 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const $ = (s, r = document) => r.querySelector(s);
   // 素材有两种形态：内联 SVG，或从原图裁剪的透明底 PNG
-  const assetHTML = a => (a.img ? `<img src="${a.img}" alt="" draggable="false">` : a.svg);
+  /* SVG 的 id 是文档全局的：同一素材插入多处会撞 id。页签隐藏（display:none）后，
+     先插入的那份 clipPath 不可渲染，其它实例引用它就会失去裁剪（纹理铺满方块）。
+     所以每次插入生成唯一前缀，id 与引用成对唯一。 */
+  let assetSeq = 0;
+  const assetHTML = a => {
+    if (a.img) return `<img src="${a.img}" alt="" draggable="false">`;
+    if (a.svg.indexOf('id="') < 0) return a.svg;
+    const p = 'c' + (++assetSeq);
+    return a.svg
+      .replace(/id="([\w:.-]+)"/g, (_, n) => `id="${p}_${n}"`)
+      .replace(/(url\(#|href="#)([\w:.-]+)/g, (m, pre, n) => pre + p + '_' + n);
+  };
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
   /* ---------------- 状态 ---------------- */
