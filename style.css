@@ -279,6 +279,11 @@ kbd{
   border-radius:8px;padding:7px 10px;font-size:11px;
 }
 .auth-err[hidden]{display:none}
+.auth-warn{
+  background:#fff8e6;color:#8a6100;border:1px solid #f2e0b0;
+  border-radius:8px;padding:8px 10px;font-size:11px;line-height:1.6;text-align:left;
+}
+.auth-warn[hidden]{display:none}
 .auth-submit{width:100%;padding:9px 12px;font-size:13px;margin-top:2px}
 .auth-switch{
   border:0;background:transparent;color:var(--accent);cursor:pointer;

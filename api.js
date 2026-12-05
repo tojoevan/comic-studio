@@ -12,14 +12,22 @@
       const headers = {};
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       if (API.token) headers['Authorization'] = 'Bearer ' + API.token;
-      let res, data = {};
+      let res, data = {}, raw = '';
       try {
         res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
       } catch { throw new Error('连不上服务端，请确认 node server.js 正在运行'); }
-      try { data = await res.json(); } catch { /* 非 JSON 响应 */ }
+      try { raw = await res.text(); data = JSON.parse(raw); } catch { /* 非 JSON 响应 */ }
       if (!res.ok) {
         if (res.status === 401) API.token = '';
-        throw new Error(data.error || ('请求失败（HTTP ' + res.status + '）'));
+        let msg = data.error;
+        if (!msg) {
+          /* 非 JSON 的错误响应：真服务一律返回 JSON，这说明请求打到了
+             没有 API 的静态服务器（直接打开 html 文件 / 静态托管预览） */
+          msg = '请求失败（HTTP ' + res.status + '）· ' + location.origin + path;
+          if (location.protocol === 'file:') msg += ' · 当前是本地文件，请改用 http://127.0.0.1:8788/ 打开';
+          else msg += ' · 页面不是由 node server.js 提供';
+        }
+        throw new Error(msg);
       }
       return data;
     },
@@ -53,6 +61,7 @@
   const userInput = $('#authUser');
   const passInput = $('#authPass');
   const errBox = $('#authErr');
+  const warnBox = $('#authWarn');
   const switchBtn = $('#authSwitch');
   const submitBtn = $('#authSubmit');
   let mode = 'login';   // login | register
@@ -121,6 +130,22 @@
     }
   }
 
+  /* 健康检查：确认连的是不是真服务。
+     页面被静态服务器托管（直接开 html、静态预览）时，
+     API 全是 404，光看报错无从下手，这里提前把话说清楚 */
+  async function ping() {
+    try {
+      const r = await fetch('/api/ping', { cache: 'no-store' });
+      const j = await r.json();
+      return !!(j && j.ok);
+    } catch { return false; }
+  }
+
+  function showWarn(msg) {
+    warnBox.textContent = msg;
+    warnBox.hidden = !msg;
+  }
+
   switchBtn.addEventListener('click', () => setMode(mode === 'login' ? 'register' : 'login'));
   form.addEventListener('submit', submitAuth);
 
@@ -132,6 +157,11 @@
     } else {
       gate.hidden = false;
       setMode('login');
+      if (!(await ping())) {
+        showWarn(location.protocol === 'file:'
+          ? '当前是本地文件方式打开，没有应用服务器。请在项目目录运行 node server.js，然后访问 http://127.0.0.1:8788/'
+          : '连不上应用服务器（当前地址 ' + location.origin + '）。请在项目目录运行 node server.js，并访问 http://127.0.0.1:8788/');
+      }
       userInput.focus();
     }
   });

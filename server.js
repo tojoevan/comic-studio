@@ -170,6 +170,12 @@ async function handleAPI(req, res, url) {
   const p = url.pathname;
   const method = req.method;
 
+  /* 健康检查：前端用它确认「连的是不是真服务」，
+     避免页面被静态服务器托管时只看到一个无解的 404 */
+  if (p === '/api/ping' && method === 'GET') {
+    return sendJSON(res, 200, { ok: true, service: 'comic-studio', time: Date.now() });
+  }
+
   /* --- 账号 --- */
   if (p === '/api/register' && method === 'POST') {
     const { username, password } = await readJSON(req);
