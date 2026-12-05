@@ -59,10 +59,18 @@
 
   function setMode(m) {
     mode = m;
-    submitBtn.textContent = m === 'login' ? '登录' : '注册并登录';
     switchBtn.textContent = m === 'login' ? '没有账号？去注册' : '已有账号？去登录';
     errBox.textContent = '';
+    errBox.hidden = true;
     $('#authTitle').textContent = m === 'login' ? '登录' : '注册';
+    passInput.setAttribute('autocomplete', m === 'login' ? 'current-password' : 'new-password');
+    updateSubmitBtn();
+  }
+
+  /* 只更新提交按钮文字。单独拆出来：setMode 会清空错误提示，
+     提交失败后若再调 setMode，刚显示的错误会被立刻抹掉 */
+  function updateSubmitBtn() {
+    submitBtn.textContent = mode === 'login' ? '登录' : '注册并登录';
   }
 
   function showError(msg) {
@@ -88,10 +96,14 @@
       showError('');
       document.dispatchEvent(new CustomEvent('comic:ready', { detail: API.user }));
     } catch (err) {
-      showError(err.message);
+      let msg = err.message;
+      /* 首次使用最容易停在「登录」模式却以为在注册，给一句指路 */
+      if (mode === 'login' && msg.includes('用户名或密码')) msg += '；首次使用请点下方「去注册」';
+      if (mode === 'register' && msg.includes('已被占用')) msg += '；可直接点下方「去登录」';
+      showError(msg);
     }
     submitBtn.disabled = false;
-    setMode(mode);
+    updateSubmitBtn();
   }
 
   /* 有 token 就先试一次；失效则回到登录门 */
