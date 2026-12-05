@@ -351,7 +351,7 @@
           <div class="panel-no">${i + 1}</div>
           ${sk.sep}
         </div>
-        <textarea class="caption" data-panel="${i}" rows="2"
+        <textarea class="caption" data-panel="${i}" rows="1"
           placeholder="第 ${i + 1} 格文字描述…">${escapeHtml(p.caption)}</textarea>
         ${sk.frame}
       </div>`;
@@ -1149,7 +1149,7 @@
     try {
       const PW = 600, PH = 450, GAP = 14, M = 14, S = 2;
       const o = state.opts;
-      const CAP = o.showCaption ? 60 : 0;            // 描述区高度：整幅统一
+      const CAP = o.showCaption ? 44 : 0;            // 描述区高度（单行）：整幅统一
       const title = (o.title || '').trim();
       const TH = title ? 72 : 0;                    // 标题区高度
       const W = PW * 2 + GAP + M * 2, H = TH + (PH + CAP) * 2 + GAP + M * 2;
@@ -1240,7 +1240,7 @@
           // 手绘边框内缩约 3%，文字起始位置要让开墨线
           const pad = rough ? 28 : 12;
           const capLines = wrap(ctx, p.caption || '', PW - pad * 2);
-          capLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, ox + pad, cy0 + 10 + i * 21));
+          capLines.slice(0, 1).forEach((l, i) => ctx.fillText(l, ox + pad, cy0 + 9 + i * 21));
         }
 
         // 外框：手绘描边 / 圆角 / 直角，统一在内容之后画，避免被素材盖住
@@ -1296,7 +1296,7 @@
     const availW = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const availH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
 
-    const gap = 16, CAP = 56, BORDER = 4;
+    const gap = 16, CAP = 36, BORDER = 4;
     // 高度反推宽度：2*(artH+60)+gap <= availH，artH = (w-4)*0.75
     const artH = (availH - gap) / 2 - CAP - BORDER;
     const wFromH = artH / 0.75 + BORDER;
