@@ -182,6 +182,7 @@ body.is-dragging .bubble{cursor:grabbing}
   font-size:13px;font-weight:600;margin:0 0 12px;display:flex;align-items:center;gap:8px;
 }
 .ins-title svg{width:24px;height:24px;flex:0 0 auto}
+.ins-title img{width:24px;height:24px;flex:0 0 auto;object-fit:contain}
 .ins-text{
   width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 8px;min-height:30px;
   font:inherit;font-size:12px;line-height:1.5;resize:vertical;outline:none;background:#fff;color:var(--ink);
