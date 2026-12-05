@@ -36,7 +36,12 @@
           id: it.id || uid(),
           assetId: it.assetId,
           x: +it.x || 50, y: +it.y || 50, s: +it.s || 1,
-          bubble: { text: (it.bubble && it.bubble.text) || '', side: (it.bubble && it.bubble.side) || 'top' },
+          bubble: {
+            text: (it.bubble && it.bubble.text) || '',
+            side: (it.bubble && it.bubble.side) || 'top',
+            ox: (it.bubble && typeof it.bubble.ox === 'number') ? it.bubble.ox : null,
+            oy: (it.bubble && typeof it.bubble.oy === 'number') ? it.bubble.oy : null,
+          },
         })),
       }));
       return true;
@@ -109,10 +114,19 @@
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  /* 气泡箭头方向：有自定义偏移则按偏移判定，否则用 side */
+  function bubbleDir(it) {
+    const b = it.bubble;
+    if (b.ox == null || b.oy == null) return b.side || 'top';
+    if (Math.abs(b.oy) >= Math.abs(b.ox)) return b.oy < 0 ? 'top' : 'bottom';
+    return b.ox < 0 ? 'left' : 'right';
+  }
+
+  /* 气泡定位：默认四向锚点；被拖动后改为自由偏移（相对素材尺寸的百分比） */
   function renderItems(pi) {
     const art = $(`.panel-art[data-panel="${pi}"]`);
     const no = art.querySelector('.panel-no');
-    art.querySelectorAll('.item').forEach(n => n.remove());
+    art.querySelectorAll('.item, .bubble').forEach(n => n.remove());
     state.panels[pi].items.forEach(it => {
       const a = ASSET_MAP[it.assetId];
       if (!a) return;
@@ -123,12 +137,58 @@
       el.style.left = it.x + '%';
       el.style.top = it.y + '%';
       el.style.setProperty('--s', it.s);
-      el.innerHTML = `
-        <div class="art" draggable="true" title="${a.name}">${a.svg}</div>
-        ${it.bubble.text ? `<div class="bubble side-${it.bubble.side}" data-bubble="${it.id}">${escapeHtml(it.bubble.text)}</div>` : ''}`;
+      el.innerHTML = `<div class="art" draggable="false" title="${a.name}">${a.svg}</div>`;
       art.appendChild(el);
     });
+    // 气泡是格内独立元素：宽度不受素材尺寸约束，位置按实测尺寸计算
+    state.panels[pi].items.forEach(it => {
+      if (!it.bubble.text) return;
+      const b = document.createElement('div');
+      b.className = 'bubble side-' + bubbleDir(it);
+      b.dataset.bubble = it.id;
+      b.dataset.panel = pi;
+      b.textContent = it.bubble.text;
+      art.appendChild(b);
+      placeBubble(pi, it);
+    });
     if (no) art.appendChild(no);
+  }
+
+  /* 把气泡摆到该在的位置：素材中心 + 偏移（偏移量以素材尺寸的百分比计） */
+  function placeBubble(pi, it) {
+    const panelEl = $(`.panel-art[data-panel="${pi}"]`);
+    if (!panelEl) return;
+    const el = panelEl.querySelector(`.bubble[data-bubble="${it.id}"]`);
+    const itemEl = panelEl.querySelector(`.item[data-item="${it.id}"]`);
+    const artEl = itemEl && itemEl.querySelector('.art');
+    if (!el || !artEl) return;
+    const pr = panelEl.getBoundingClientRect();
+    const ar = artEl.getBoundingClientRect();
+    const br = el.getBoundingClientRect();
+    const c = bubbleCenterPx(it, pr, ar, br);
+    el.style.left = (c.x / pr.width * 100) + '%';
+    el.style.top = (c.y / pr.height * 100) + '%';
+  }
+
+  /* 气泡中心在格内的像素坐标：自由定位用偏移，四向时贴素材外沿 */
+  function bubbleCenterPx(it, pr, ar, br) {
+    const b = it.bubble;
+    const cx = it.x / 100 * pr.width, cy = it.y / 100 * pr.height;
+    if (b.ox != null && b.oy != null) {
+      return { x: cx + b.ox / 100 * ar.width, y: cy + b.oy / 100 * ar.height };
+    }
+    const side = b.side || 'top';
+    if (side === 'top') return { x: cx, y: cy - ar.height / 2 - br.height / 2 - 8 };
+    if (side === 'bottom') return { x: cx, y: cy + ar.height / 2 + br.height / 2 + 8 };
+    if (side === 'left') return { x: cx - ar.width / 2 - br.width / 2 - 8, y: cy };
+    return { x: cx + ar.width / 2 + br.width / 2 + 8, y: cy };
+  }
+
+  /* 格宽 / 素材尺寸变化后重新摆一遍所有气泡 */
+  function relayoutBubbles() {
+    for (let pi = 0; pi < 4; pi++) {
+      state.panels[pi].items.forEach(it => { if (it.bubble.text) placeBubble(pi, it); });
+    }
   }
 
   function renderAll() {
@@ -202,6 +262,7 @@
           <input type="range" data-f="s" min="0.4" max="2" step="0.05" value="${it.s}">
           <span class="muted" id="sVal">${Math.round(it.s * 100)}%</span>
         </div>
+        <div class="ins-hint">可直接拖动画布上的素材与气泡调整位置</div>
       </div>
       <div class="ins-group">
         <div class="ins-label">操作</div>
@@ -246,6 +307,7 @@
     if (!it) return;
     snapshot();
     it.bubble.side = e.target.value;
+    it.bubble.ox = null; it.bubble.oy = null;   // 回到四向吸附定位
     renderItems(state.sel.panel);
     save();
   });
@@ -273,22 +335,14 @@
     save();
   });
 
-  /* ---------------- 拖放：素材进格 / 格内移动 ---------------- */
+  /* ---------------- 拖放：素材进格（HTML5 DnD，仅素材库→格子） ---------------- */
   const comic = $('#comic');
-
-  comic.addEventListener('dragstart', e => {
-    const art = e.target.closest('.art');
-    if (!art) return;
-    const item = art.closest('.item');
-    e.dataTransfer.setData('text/plain', JSON.stringify({ kind: 'move', panel: +item.dataset.panel, id: item.dataset.item }));
-    e.dataTransfer.effectAllowed = 'move';
-  });
 
   comic.addEventListener('dragover', e => {
     const panel = e.target.closest('.panel-art');
     if (!panel) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = e.dataTransfer.types.includes('text/plain') ? 'copy' : 'none';
+    e.dataTransfer.dropEffect = 'copy';
     panel.classList.add('drop-hover');
   });
 
@@ -304,7 +358,7 @@
     panel.classList.remove('drop-hover');
     let data;
     try { data = JSON.parse(e.dataTransfer.getData('text/plain')); } catch { return; }
-    if (!data) return;
+    if (!data || data.kind !== 'new') return;
 
     const pi = +panel.dataset.panel;
     const rect = panel.getBoundingClientRect();
@@ -312,35 +366,23 @@
     const y = clamp((e.clientY - rect.top) / rect.height * 100, 0, 100);
 
     snapshot();
-    if (data.kind === 'new') {
-      const item = { id: uid(), assetId: data.assetId, x, y, s: 1, bubble: { text: '', side: 'top' } };
-      state.panels[pi].items.push(item);
-      state.sel = { panel: pi, id: item.id };
-    } else if (data.kind === 'move') {
-      const from = state.panels[data.panel];
-      const idx = from.items.findIndex(i => i.id === data.id);
-      if (idx < 0) return;
-      const [item] = from.items.splice(idx, 1);
-      item.x = x; item.y = y;
-      state.panels[pi].items.push(item);
-      state.sel = { panel: pi, id: item.id };
-    }
+    const item = { id: uid(), assetId: data.assetId, x, y, s: 1, bubble: { text: '', side: 'top' } };
+    state.panels[pi].items.push(item);
+    state.sel = { panel: pi, id: item.id };
     renderAll();
     save();
   });
 
-  /* ---------------- 点选 / 气泡内联编辑 ---------------- */
-  comic.addEventListener('mousedown', e => {
-    const bubble = e.target.closest('.bubble');
-    const item = e.target.closest('.item');
-    if (bubble) { e.stopPropagation(); return; }          // 点气泡不触发选中变化
-    if (item) {
-      const pi = +item.dataset.panel;
-      state.sel = { panel: pi, id: item.dataset.item };
-      applySelection();                                     // 不能重绘，否则会打断正在进行的拖拽
-      renderInspector();
-      return;
-    }
+  /* ---------------- 指针拖拽：素材移动 / 气泡定位 ---------------- */
+  let drag = null;
+
+  comic.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    if (e.target.closest('textarea')) return;          // 气泡就地编辑中，不触发拖拽
+    const bubbleEl = e.target.closest('.bubble');
+    const itemEl = e.target.closest('.item');
+    if (bubbleEl) { startDrag(e, 'bubble', bubbleEl); return; }
+    if (itemEl) { startDrag(e, 'item', itemEl); return; }
     const panel = e.target.closest('.panel-art');
     if (panel) {
       state.sel = null;
@@ -349,12 +391,133 @@
     }
   });
 
+  function startDrag(e, kind, el) {
+    const panelEl = el.closest('.panel-art');
+    if (!panelEl) return;
+    const pi = +panelEl.dataset.panel;
+    const id = kind === 'item' ? el.dataset.item : el.dataset.bubble;
+    const it = state.panels[pi].items.find(x => x.id === id);
+    if (!it) return;
+    const itemEl = kind === 'item' ? el : panelEl.querySelector(`.item[data-item="${id}"]`);
+    const artEl = itemEl && itemEl.querySelector('.art');
+    if (!artEl) return;
+
+    state.sel = { panel: pi, id };
+    applySelection();
+    renderInspector();
+
+    // 偏移基准：素材拖拽用素材中心，气泡拖拽用气泡自身中心（保证不跳位）
+    const base = kind === 'item' ? artEl : el;
+    const br = base.getBoundingClientRect();
+    drag = {
+      kind, el, pi, id, it, panelEl, artEl,
+      bubbleEl: kind === 'bubble' ? el : panelEl.querySelector(`.bubble[data-bubble="${id}"]`),
+      moved: false,
+      before: JSON.stringify(state.panels),   // 拖拽前的状态，结束时才入栈
+      offX: e.clientX - (br.left + br.width / 2),
+      offY: e.clientY - (br.top + br.height / 2),
+      startX: e.clientX, startY: e.clientY,
+    };
+    window.addEventListener('pointermove', onDragMove, { passive: false });
+    window.addEventListener('pointerup', onDragUp);
+    window.addEventListener('pointercancel', onDragUp);
+  }
+
+  function onDragMove(e) {
+    if (!drag) return;
+    if (!drag.moved) {
+      if (Math.abs(e.clientX - drag.startX) < 3 && Math.abs(e.clientY - drag.startY) < 3) return;
+      drag.moved = true;
+      document.body.classList.add('is-dragging');
+    }
+    e.preventDefault();
+    if (drag.kind === 'item') moveItem(e); else moveBubble(e);
+  }
+
+  function onDragUp() {
+    window.removeEventListener('pointermove', onDragMove);
+    window.removeEventListener('pointerup', onDragUp);
+    window.removeEventListener('pointercancel', onDragUp);
+    document.body.classList.remove('is-dragging');
+    if (drag && drag.moved) {
+      history.push(drag.before);
+      if (history.length > 60) history.shift();
+      redoStack.length = 0;
+      save();
+    }
+    drag = null;
+  }
+
+  /* 指针下方所在的格子：命中元素往上找最近的 .panel-art */
+  function panelAtPoint(x, y) {
+    let el = document.elementFromPoint(x, y);
+    while (el && el !== document.body) {
+      if (el.classList && el.classList.contains('panel-art')) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  /* 素材移动：可跨格，落点按指针相对素材中心的偏移 */
+  function moveItem(e) {
+    const panelEl = panelAtPoint(e.clientX, e.clientY) || drag.panelEl;
+    const newPi = +panelEl.dataset.panel;
+
+    if (newPi !== drag.pi) {                    // 跨格：搬运 DOM 与状态
+      const from = state.panels[drag.pi];
+      const idx = from.items.findIndex(x => x.id === drag.id);
+      const [item] = from.items.splice(idx, 1);
+      state.panels[newPi].items.push(item);
+      panelEl.appendChild(drag.el);
+      drag.el.dataset.panel = newPi;
+      if (drag.bubbleEl) {                      // 气泡是格内独立元素，一并搬运
+        panelEl.appendChild(drag.bubbleEl);
+        drag.bubbleEl.dataset.panel = newPi;
+      }
+      drag.pi = newPi; drag.it = item; drag.panelEl = panelEl;
+      state.sel = { panel: newPi, id: drag.id };
+      applySelection();
+      renderInspector();
+    }
+
+    const rect = panelEl.getBoundingClientRect();
+    const x = clamp(((e.clientX - drag.offX) - rect.left) / rect.width * 100, 0, 100);
+    const y = clamp(((e.clientY - drag.offY) - rect.top) / rect.height * 100, 0, 100);
+    drag.it.x = x; drag.it.y = y;
+    drag.el.style.left = x + '%';
+    drag.el.style.top = y + '%';
+    if (drag.bubbleEl) placeBubble(drag.pi, drag.it);   // 气泡跟着素材走
+  }
+
+  /* 气泡定位：自由摆放，偏移量以素材尺寸的百分比保存 */
+  function moveBubble(e) {
+    const it = drag.it;
+    const pr = drag.panelEl.getBoundingClientRect();
+    const ar = drag.artEl.getBoundingClientRect();
+    const br = drag.el.getBoundingClientRect();
+    // 气泡中心跟随指针，并限制在格内
+    const minX = pr.left + br.width / 2, maxX = pr.left + pr.width - br.width / 2;
+    const minY = pr.top + br.height / 2, maxY = pr.top + pr.height - br.height / 2;
+    const cx = clamp(e.clientX - drag.offX, minX, Math.max(minX, maxX));
+    const cy = clamp(e.clientY - drag.offY, minY, Math.max(minY, maxY));
+    // 换算成相对素材中心的偏移（素材尺寸的百分比）
+    it.bubble.ox = (cx - (ar.left + ar.width / 2)) / ar.width * 100;
+    it.bubble.oy = (cy - (ar.top + ar.height / 2)) / ar.height * 100;
+    it.bubble.side = bubbleDir(it);              // 箭头方向跟随新位置
+    drag.el.className = 'bubble side-' + it.bubble.side;
+    placeBubble(drag.pi, it);
+    const sel = $('#inspectorBody select[data-f="side"]');
+    if (sel) sel.value = it.bubble.side;
+  }
+
+  /* ---------------- 气泡内联编辑（双击） ---------------- */
   comic.addEventListener('dblclick', e => {
     const bubble = e.target.closest('.bubble');
     if (!bubble) return;
     e.preventDefault();
-    const item = bubble.closest('.item');
-    const it = selectedItemOf(+item.dataset.panel, item.dataset.item);
+    const pi = +bubble.dataset.panel;
+    const id = bubble.dataset.bubble;
+    const it = selectedItemOf(pi, id);
     if (!it) return;
     const ta = document.createElement('textarea');
     ta.value = it.bubble.text;
@@ -369,7 +532,7 @@
         snapshot();
         it.bubble.text = val;
       }
-      renderItems(+item.dataset.panel);
+      renderItems(pi);
       renderInspector();
       save();
     };
@@ -444,7 +607,12 @@
           items: (p.items || []).map(it => ({
             id: it.id || uid(), assetId: it.assetId,
             x: +it.x || 50, y: +it.y || 50, s: +it.s || 1,
-            bubble: { text: (it.bubble && it.bubble.text) || '', side: (it.bubble && it.bubble.side) || 'top' },
+            bubble: {
+              text: (it.bubble && it.bubble.text) || '',
+              side: (it.bubble && it.bubble.side) || 'top',
+              ox: (it.bubble && typeof it.bubble.ox === 'number') ? it.bubble.ox : null,
+              oy: (it.bubble && typeof it.bubble.oy === 'number') ? it.bubble.oy : null,
+            },
           })),
         }));
         state.sel = null;
@@ -575,11 +743,19 @@
           const lines = wrap(ctx, it.bubble.text, 170);
           const tw = Math.max(...lines.map(l => ctx.measureText(l).width));
           const bw = tw + 20, bh = lines.length * 21 + 12;
+          const b = it.bubble;
           let bx, by;
-          if (it.bubble.side === 'bottom') { bx = cx - bw / 2; by = cy + size / 2 + 10; }
-          else if (it.bubble.side === 'left') { bx = cx - size / 2 - bw - 10; by = cy - bh / 2; }
-          else if (it.bubble.side === 'right') { bx = cx + size / 2 + 10; by = cy - bh / 2; }
-          else { bx = cx - bw / 2; by = cy - size / 2 - bh - 10; }
+          if (b.ox != null && b.oy != null) {
+            // 自由定位：偏移量是素材尺寸的百分比，导出时按素材实际尺寸换算
+            bx = cx + (b.ox / 100) * size - bw / 2;
+            by = cy + (b.oy / 100) * size - bh / 2;
+          } else {
+            const side = b.side || 'top';
+            if (side === 'bottom') { bx = cx - bw / 2; by = cy + size / 2 + 10; }
+            else if (side === 'left') { bx = cx - size / 2 - bw - 10; by = cy - bh / 2; }
+            else if (side === 'right') { bx = cx + size / 2 + 10; by = cy - bh / 2; }
+            else { bx = cx - bw / 2; by = cy - size / 2 - bh - 10; }
+          }
           bx = clamp(bx, ox + 4, ox + PW - bw - 4);
           by = clamp(by, oy + 4, oy + PH - bh - 4);
           ctx.fillStyle = '#fff'; ctx.strokeStyle = '#222'; ctx.lineWidth = 2.5;
@@ -630,11 +806,15 @@
     if (w === lastPanelW) return;
     lastPanelW = w;
     document.documentElement.style.setProperty('--panel-w', w + 'px');
+    relayoutBubbles();
   }
   // 素材基准尺寸跟随实际渲染出的格宽（窄屏 fluid 布局下同样准确）
   const artRO = new ResizeObserver(entries => {
     const w = entries[0].contentRect.width;
-    if (w > 0) document.documentElement.style.setProperty('--art-base', Math.round(w * 0.21) + 'px');
+    if (w > 0) {
+      document.documentElement.style.setProperty('--art-base', Math.round(w * 0.21) + 'px');
+      relayoutBubbles();
+    }
   });
   window.addEventListener('resize', fitComic);
 

@@ -97,28 +97,30 @@ body{
 .item .art{
   width:calc(var(--art-base,88px) * var(--s,1));height:calc(var(--art-base,88px) * var(--s,1));
   cursor:grab;filter:drop-shadow(0 1px 2px rgba(0,0,0,.12));transition:filter .15s;
+  -webkit-user-drag:none;user-select:none;
 }
 .item .art:active{cursor:grabbing}
-.item .art svg{width:100%;height:100%;display:block}
+.item .art svg{width:100%;height:100%;display:block;pointer-events:none}
 .item.sel .art{filter:drop-shadow(0 0 0 var(--accent)) drop-shadow(0 1px 2px rgba(0,0,0,.12))}
 .item.sel .art{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+body.is-dragging{cursor:grabbing}
+body.is-dragging .bubble{cursor:grabbing}
 
 .bubble{
-  position:absolute;z-index:3;max-width:min(170px,calc(var(--panel-w,420px) * 0.4));min-width:44px;
+  position:absolute;z-index:3;width:max-content;
+  max-width:min(170px,calc(var(--panel-w,420px) * 0.4));min-width:44px;
   background:#fff;border:2px solid #222;border-radius:12px;padding:5px 9px;
   font-size:12px;line-height:1.4;color:#111;white-space:pre-wrap;word-break:break-word;
-  box-shadow:2px 2px 0 rgba(0,0,0,.12);cursor:default;
+  box-shadow:2px 2px 0 rgba(0,0,0,.12);
+  cursor:grab;transform:translate(-50%,-50%);touch-action:none;user-select:none;
 }
+/* 箭头指向素材方向：top=气泡在上，箭头在气泡下缘 */
 .bubble::after{
   content:"";position:absolute;width:0;height:0;border:7px solid transparent;
 }
-.bubble.side-top{bottom:calc(100% + 8px);transform:translateX(-50%)}
 .bubble.side-top::after{top:100%;left:50%;margin-left:-7px;border-top-color:#222}
-.bubble.side-bottom{top:calc(100% + 8px);transform:translateX(-50%)}
 .bubble.side-bottom::after{bottom:100%;left:50%;margin-left:-7px;border-bottom-color:#222}
-.bubble.side-left{right:calc(100% + 8px);top:50%;transform:translateY(-50%)}
 .bubble.side-left::after{left:100%;top:50%;margin-top:-7px;border-left-color:#222}
-.bubble.side-right{left:calc(100% + 8px);top:50%;transform:translateY(-50%)}
 .bubble.side-right::after{right:100%;top:50%;margin-top:-7px;border-right-color:#222}
 .bubble textarea{
   width:150px;min-height:34px;border:0;outline:none;resize:none;font:inherit;
