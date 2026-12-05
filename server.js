@@ -130,6 +130,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.json': 'application/json',
   '.ico': 'image/x-icon', '.webp': 'image/webp',
+  '.webmanifest': 'application/manifest+json', '.xml': 'application/xml',
 };
 function send(res, code, body, headers = {}) {
   res.writeHead(code, { 'Cache-Control': 'no-store', ...headers });

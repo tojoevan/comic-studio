@@ -108,9 +108,48 @@ comic-studio/
 ├── assets.js     # 素材定义：33 个内联 SVG + 11 个手绘涂鸦实拍裁剪位图（共 44）
 ├── assets-img/   # 11 个从手绘图裁剪的透明底 PNG（最长边 360px）
 ├── data/         # SQLite 数据库 comic.db（已 gitignore，删掉重启会自动重建）
-├── tools/        # 素材裁剪脚本（crop-assets.js，需本地 playwright）
+├── tools/        # 脚本：crop-assets.js（素材裁剪）、make-favicon.js（图标生成），需本地 playwright
+├── favicon.svg   # 主图标：黄色太空人（矢量，Chrome/Edge/Firefox）
+├── favicon.ico   # 兜底图标：16/32/48/64 四尺寸（IE11 / 旧 Edge）
+├── favicon-mask.svg # Safari「固定到标签页」专用单色剪影（面罩镂空）
+├── favicon-*.png # 16/32/192/512 各尺寸 PNG + maskable 自适应图标
+├── apple-touch-icon.png # iOS 主屏图标 180×180（不透明，iOS 自己加圆角）
+├── site.webmanifest    # PWA manifest（Android Chrome 可安装到桌面）
+├── browserconfig.xml   # Windows 任务栏固定配置
 └── app.js        # 状态、拖放、编辑、撤销、导出
 ```
+
+## favicon
+
+图标主体是**黄色太空人**（素材 `crew-yellow`），全套资源由脚本生成：
+
+```bash
+node tools/make-favicon.js
+```
+
+本机没有 PIL / ImageMagick / node-canvas，所以脚本用 Playwright 把 SVG 渲染进 canvas，
+同时拿到两种数据：`toDataURL()` 出 PNG，`getImageData()` 出 RGBA 原始像素。
+**ICO 是手写编码的**（BMP 条目而非 PNG 条目，兼容 IE11 及更早的解析器），
+BMP 条目结构：`BITMAPINFOHEADER` + bottom-up 的 BGRA XOR 位图 + 1bpp AND 掩码。
+
+> 改了太空人本体的路径（`assets.js` 里的 `CREW_BODY`）后要重跑一次脚本。
+> 脚本用 `node:vm` 从 `assets.js` 直接取 `CREW_BODY`，不复制粘贴，避免两处漂移。
+
+各浏览器对应的文件：
+
+| 目标浏览器 | 用的文件 |
+|---|---|
+| Chrome 80+ / Edge 79+ / Firefox 41+ | `favicon.svg`（矢量，任意尺寸清晰） |
+| Safari 15+ / iOS 主屏 | `favicon.svg` / `apple-touch-icon.png` |
+| Safari 12~14「固定到标签页」 | `favicon-mask.svg`（单色剪影，颜色由 `color` 属性给） |
+| IE11 / 旧 Edge / 传统 favicon | `favicon.ico` |
+| 不支持 SVG favicon 的旧浏览器 | `favicon-32x32.png` / `favicon-16x16.png` |
+| Android Chrome（装到桌面） | `site.webmanifest` + 192/512/maskable |
+| Windows 任务栏固定 | `browserconfig.xml` |
+
+> Safari 的 `mask-icon` **只取 alpha 通道当遮罩**，颜色由 `link` 上的 `color` 属性决定。
+> 直接把彩色 `favicon.svg` 填进去会变成一坨纯色块，所以单独做了 `favicon-mask.svg`：
+> 纯黑实心剪影 + 面罩用 `fill-rule="evenodd"` 镂空。
 
 ## 素材扩展
 
