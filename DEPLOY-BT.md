@@ -80,7 +80,7 @@ curl -s https://your-domain.example.com/api/ping
 | 看日志 | Node 项目 → `comic_example_com` → **日志**（`/www/wwwlogs/nodejs/comic_example_com.log`） |
 | 重启 | Node 项目 → `comic_example_com` → **重启** |
 | 改端口 | 改 `port.conf` + 面板端口字段，**两处必须同步** |
-| 看进程 | 面板 Node 项目用 pid 文件管进程，pid 在 `/www/server/nodejs/vhost/pids/comic_example_com.pid` |
+| 看进程 | 面板 Node 项目用 pid 文件管进程，pid 在 `/www/server/nodejs/vhost/pids/comic_example_com.pid`（该 pid 是 `npm run start` 父进程，node 是其子进程） |
 
 > 面板 Node 项目**不是 systemd**，没有 `systemctl` 可用。
 > 也不要手工 `nohup` 拉起进程，会和面板的 pid 管理打架。

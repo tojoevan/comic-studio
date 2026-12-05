@@ -63,8 +63,11 @@ tail -f /www/wwwlogs/nodejs/comic_example_com.log
 
 # 看进程（面板用 pid 文件管进程，不是 systemd）
 cat /www/server/nodejs/vhost/pids/comic_example_com.pid
-ps -p "$(cat /www/server/nodejs/vhost/pids/comic_example_com.pid)" -o pid,user,args
-# 期望：node server.js，且 exe 指向 /www/server/nodejs/v26.14.0/bin/node
+# pid 是 `npm run start` 父进程，node 是它的子进程：
+ps -ef | grep -E "npm run start|node server.js" | grep -v grep
+# 确认实际 node 版本（pid 换成 node 进程的 PID）：
+ls -l /proc/<node_pid>/exe
+# 期望：-> /www/server/nodejs/v26.14.0/bin/node
 
 # 改代码后重新发布（本地 → 服务器）
 rsync -avz --delete --exclude='.git/' --exclude='data/' --exclude='node_modules/' \
