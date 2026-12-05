@@ -6,6 +6,8 @@
   const uid = () => Math.random().toString(36).slice(2, 9);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const $ = (s, r = document) => r.querySelector(s);
+  // 素材有两种形态：内联 SVG，或从原图裁剪的透明底 PNG
+  const assetHTML = a => (a.img ? `<img src="${a.img}" alt="" draggable="false">` : a.svg);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
   /* ---------------- 状态 ---------------- */
@@ -81,7 +83,7 @@
     const list = curCat === '全部' ? ASSETS : ASSETS.filter(a => a.cat === curCat);
     $('#paletteGrid').innerHTML = list.map(a => `
       <div class="asset" draggable="true" data-asset="${a.id}" title="${a.name}">
-        ${a.svg}<span>${a.name}</span>
+        ${assetHTML(a)}<span>${a.name}</span>
       </div>`).join('');
   }
 
@@ -283,7 +285,7 @@
       el.style.left = it.x + '%';
       el.style.top = it.y + '%';
       el.style.setProperty('--s', it.s);
-      el.innerHTML = `<div class="art" draggable="false" title="${a.name}">${a.svg}</div>`;
+      el.innerHTML = `<div class="art" draggable="false" title="${a.name}">${assetHTML(a)}</div>`;
       art.appendChild(el);
     });
     // 气泡是格内独立元素：宽度不受素材尺寸约束，位置按实测尺寸计算
@@ -392,7 +394,7 @@
     const a = ASSET_MAP[it.assetId];
     box.innerHTML = `
       <div class="ins-group">
-        <div class="ins-title">${a ? a.svg : ''}<span>${a ? a.name : it.assetId}</span></div>
+        <div class="ins-title">${a ? assetHTML(a) : ''}<span>${a ? a.name : it.assetId}</span></div>
         <div class="ins-label">冒泡文字</div>
         <textarea class="ins-text" data-f="bubble" rows="3" placeholder="写在素材上方的话…">${escapeHtml(it.bubble.text)}</textarea>
       </div>
@@ -824,6 +826,14 @@
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     });
   }
+  function loadImg(src) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = () => rej(new Error('素材加载失败: ' + src));
+      img.src = src;
+    });
+  }
   function wrap(ctx, text, maxW) {
     const out = [];
     String(text).split('\n').forEach(para => {
@@ -873,10 +883,14 @@
         for (const it of p.items) {
           const a = ASSET_MAP[it.assetId];
           if (!a) continue;
-          const img = await svgToImage(a.svg);
+          const img = a.img ? await loadImg(a.img) : await svgToImage(a.svg);
           const size = artBase * it.s * K;
           const cx = ox + (it.x / 100) * PW, cy = oy + (it.y / 100) * PH;
-          ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+          // 位图素材按原比例内接（SVG 统一是正方形，直接铺满）
+          const ratio = (img.width || 1) / (img.height || 1);
+          const dw = ratio >= 1 ? size : size * ratio;
+          const dh = ratio >= 1 ? size / ratio : size;
+          ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
         }
 
         // 气泡
@@ -921,13 +935,17 @@
         capLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, ox + 12, cy0 + 10 + i * 21));
       }
 
-      cv.toBlob(blob => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'comic.png';
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      });
+      try {
+        cv.toBlob(blob => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'comic.png';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        });
+      } catch (err) {
+        alert('PNG 导出失败：位图素材污染了画布。请通过本地 HTTP 服务打开（python3 -m http.server 8788），不要直接双击 index.html。');
+      }
     } finally {
       btn.disabled = false; btn.textContent = '导出 PNG';
     }
