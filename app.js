@@ -3,7 +3,6 @@
   'use strict';
 
   const LS_KEY = 'comic-studio-v1';
-  const ART = 88;              // 素材基准尺寸(px)
   const uid = () => Math.random().toString(36).slice(2, 9);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const $ = (s, r = document) => r.querySelector(s);
@@ -522,7 +521,8 @@
       ctx.scale(S, S);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
 
-      const K = PW / 420;                    // 画布尺寸换算
+      const K = PW / (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-w')) || 420);
+      const artBase = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--art-base')) || 88;
       for (let pi = 0; pi < 4; pi++) {
         const col = pi % 2, row = (pi / 2) | 0;
         const ox = M + col * (PW + GAP), oy = M + row * (PH + CAP + GAP);
@@ -538,7 +538,7 @@
           const a = ASSET_MAP[it.assetId];
           if (!a) continue;
           const img = await svgToImage(a.svg);
-          const size = ART * it.s * K;
+          const size = artBase * it.s * K;
           const cx = ox + (it.x / 100) * PW, cy = oy + (it.y / 100) * PH;
           ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
         }
@@ -548,8 +548,7 @@
         ctx.textBaseline = 'top';
         for (const it of p.items) {
           if (!it.bubble.text) continue;
-          const a = ASSET_MAP[it.assetId];
-          const size = ART * it.s * K;
+          const size = artBase * it.s * K;
           const cx = ox + (it.x / 100) * PW, cy = oy + (it.y / 100) * PH;
           const lines = wrap(ctx, it.bubble.text, 170);
           const tw = Math.max(...lines.map(l => ctx.measureText(l).width));
@@ -590,9 +589,39 @@
     }
   }
 
+  /* ---------------- 自适应缩放：四格等比缩放，永不产生滚动条 ---------------- */
+  const MAX_PANEL = 560, MIN_PANEL = 170;
+  let lastPanelW = 0;
+  function fitComic() {
+    const stage = $('.stage');
+    if (!stage) return;
+    const cs = getComputedStyle(stage);
+    const availW = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const availH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+
+    const gap = 16, CAP = 56, BORDER = 4;
+    // 高度反推宽度：2*(artH+60)+gap <= availH，artH = (w-4)*0.75
+    const artH = (availH - gap) / 2 - CAP - BORDER;
+    const wFromH = artH / 0.75 + BORDER;
+    const wFromW = (availW - gap) / 2;
+    const w = Math.max(MIN_PANEL, Math.min(MAX_PANEL, Math.floor(Math.min(wFromW, wFromH))));
+    if (w === lastPanelW) return;
+    lastPanelW = w;
+    document.documentElement.style.setProperty('--panel-w', w + 'px');
+  }
+  // 素材基准尺寸跟随实际渲染出的格宽（窄屏 fluid 布局下同样准确）
+  const artRO = new ResizeObserver(entries => {
+    const w = entries[0].contentRect.width;
+    if (w > 0) document.documentElement.style.setProperty('--art-base', Math.round(w * 0.21) + 'px');
+  });
+  window.addEventListener('resize', fitComic);
+
   /* ---------------- 启动 ---------------- */
   renderPalette();
   if (!load()) loadDemo();
   renderAll();
-  window.__comic = { state, renderAll, save };
+  fitComic();
+  const firstPanel = document.querySelector('.panel');
+  if (firstPanel) artRO.observe(firstPanel);
+  window.__comic = { state, renderAll, save, fitComic };
 })();
