@@ -43,7 +43,30 @@
         <button class="tab on" data-tab="assets">素材库</button>
         <button class="tab" data-tab="drafts">草稿<span class="badge" id="draftBadge" hidden></span></button>
       </div>
-      <span class="muted" id="assetCount"></span>
+      <div class="head-right" id="assetHeadRight">
+        <span class="muted" id="assetCount"></span>
+        <button id="btnIconMode" class="icon-toggle" type="button" aria-pressed="false" title="小图标模式：每行显示更多素材">
+          <!-- 普通模式：4 格 -->
+          <svg class="ico-4" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="1" y="1" width="6.5" height="6.5" rx="1.4"/>
+            <rect x="8.5" y="1" width="6.5" height="6.5" rx="1.4"/>
+            <rect x="1" y="8.5" width="6.5" height="6.5" rx="1.4"/>
+            <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="1.4"/>
+          </svg>
+          <!-- 小图标模式：9 格 -->
+          <svg class="ico-9" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="1" y="1" width="3.6" height="3.6" rx="1"/>
+            <rect x="6.2" y="1" width="3.6" height="3.6" rx="1"/>
+            <rect x="11.4" y="1" width="3.6" height="3.6" rx="1"/>
+            <rect x="1" y="6.2" width="3.6" height="3.6" rx="1"/>
+            <rect x="6.2" y="6.2" width="3.6" height="3.6" rx="1"/>
+            <rect x="11.4" y="6.2" width="3.6" height="3.6" rx="1"/>
+            <rect x="1" y="11.4" width="3.6" height="3.6" rx="1"/>
+            <rect x="6.2" y="11.4" width="3.6" height="3.6" rx="1"/>
+            <rect x="11.4" y="11.4" width="3.6" height="3.6" rx="1"/>
+          </svg>
+        </button>
+      </div>
     </div>
     <div class="tab-body" data-panel="assets">
       <div class="cats" id="cats"></div>

@@ -47,6 +47,21 @@ body{
 }
 .panel-head h3{margin:0;font-size:12px;font-weight:700;letter-spacing:.5px}
 .muted{color:var(--muted);font-size:11px}
+/* 素材库页签右侧：数量 + 图标密度切换 */
+.head-right{display:flex;align-items:center;gap:6px}
+.head-right[hidden]{display:none}
+.icon-toggle{
+  width:24px;height:24px;padding:0;display:grid;place-items:center;
+  border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--muted);
+  cursor:pointer;transition:.15s;
+}
+.icon-toggle:hover{border-color:var(--accent);color:var(--accent)}
+.icon-toggle[aria-pressed="true"]{background:#eef3ff;border-color:#cfe0ff;color:var(--accent)}
+.icon-toggle svg{width:14px;height:14px;fill:currentColor;grid-area:1/1}
+/* 按钮图标表示「切过去会变成什么样」：未开启时显示 4 格，开启后显示 9 格 */
+.icon-toggle .ico-9{display:none}
+.icon-toggle[aria-pressed="true"] .ico-4{display:none}
+.icon-toggle[aria-pressed="true"] .ico-9{display:block}
 .hint{margin:0;padding:10px 12px;color:var(--muted);font-size:11px;line-height:1.6;border-top:1px solid var(--line)}
 
 /* ---------- 左栏页签 ---------- */
@@ -66,31 +81,53 @@ body{
 .tab-body[hidden]{display:none}
 
 /* ---------- 素材库 ---------- */
+/* 素材格尺寸由三个变量控制，.compact 一处改全：
+     --cols 每行列数（默认 4 列）  --icon 图标边长  --gap 格间距 */
+.palette-grid{
+  --cols:4; --icon:30px; --gap:6px;
+  flex:1 1 auto;overflow:auto;padding:10px 12px;
+  display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));
+  gap:var(--gap);align-content:start;
+}
+/* 小图标模式：格子更密、图标更小、不显示名称（悬停用 title 看全名） */
+.palette-grid.compact{
+  --cols:6; --icon:22px; --gap:4px;
+}
 .cats{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px 0}
 .cat{
   border:1px solid var(--line);background:#fff;border-radius:999px;
   padding:3px 10px;font-size:11px;cursor:pointer;color:var(--muted);
 }
 .cat.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.palette-grid{
-  flex:1 1 auto;overflow:auto;padding:10px 12px;
-  display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-content:start;
-}
 .asset{
   border:1px solid var(--line);border-radius:8px;background:#fff;
-  padding:6px 4px 4px;text-align:center;cursor:grab;transition:.15s;user-select:none;
+  padding:5px 3px 4px;text-align:center;cursor:grab;transition:.15s;user-select:none;
+  min-width:0;
 }
 .asset:hover{border-color:var(--accent);box-shadow:var(--shadow)}
 .asset:active{cursor:grabbing}
-.asset svg{width:34px;height:34px;display:block;margin:0 auto}
-.asset img{width:34px;height:34px;display:block;margin:0 auto;object-fit:contain}
-.asset span{display:block;font-size:10px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asset svg{width:var(--icon);height:var(--icon);max-width:100%;display:block;margin:0 auto}
+.asset img{width:var(--icon);height:var(--icon);max-width:100%;display:block;margin:0 auto;object-fit:contain}
+/* 名称最多两行：4 列时「黄色太空人」这类 5 字名才不至于只剩省略号 */
+.asset span{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  font-size:10px;line-height:1.25;color:var(--muted);margin-top:2px;
+  overflow:hidden;overflow-wrap:anywhere;
+}
+.palette-grid.compact .asset{padding:3px 2px 3px}
+.palette-grid.compact .asset span{display:none}
 /* 实拍裁剪版素材：加虚线边框 + 角标，与手绘 SVG 版区分 */
 .asset.photo{border-style:dashed;border-color:#c8b8a8;position:relative}
 .asset.photo::after{
   content:'实拍';position:absolute;top:2px;right:2px;
   font-size:8px;line-height:1.4;padding:0 3px;border-radius:3px;
   background:#f3e2cf;color:#8a6a45;letter-spacing:-.5px;
+}
+.palette-grid.compact .asset.photo::after{
+  /* 小图标模式格子只有 ~29px，文字角标必然压住图标 —— 换成一个小圆点，
+     靠虚线边框 + 圆点保留「这是实拍版」的区分 */
+  content:'';width:5px;height:5px;padding:0;border-radius:50%;
+  top:2px;right:2px;background:#d9b894;
 }
 
 /* ---------- 画布 ---------- */
@@ -244,12 +281,17 @@ kbd{
 
 @media (max-width:1080px){
   .layout{grid-template-columns:184px minmax(0,1fr) 208px}
+  /* 左栏变窄，4 列时格子只剩 ~35px：图标与名字一起缩 */
+  .palette-grid{--icon:26px}
+  .palette-grid.compact{--icon:20px}
 }
 @media (max-width:820px){
   body{overflow:auto}
   .layout{grid-template-columns:1fr;grid-template-rows:auto auto auto}
   .palette{border-right:0;border-bottom:1px solid var(--line);min-height:auto}
-  .palette-grid{max-height:190px;grid-template-columns:repeat(6,1fr)}
+  /* 单列布局下左栏占满整行宽度，4 列会拉得过大，改回 6 列 */
+  .palette-grid{max-height:190px;--cols:6;--icon:30px}
+  .palette-grid.compact{--cols:8;--icon:22px}
   .draft-list{max-height:220px}
   .inspector{border-left:0;border-top:1px solid var(--line)}
   .stage{padding:12px;overflow:visible;display:block}
@@ -326,3 +368,5 @@ kbd{
 }
 .asset:hover .asset-del{opacity:1}
 .asset-del:hover{border-color:var(--danger);color:var(--danger);background:#fff6f6}
+/* 小图标模式下格子只有 20px 出头，16px 的删除按钮会盖住半个图标 */
+.palette-grid.compact .asset-del{width:13px;height:13px;font-size:10px;top:1px;right:1px}

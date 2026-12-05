@@ -111,6 +111,26 @@
 
   /* ---------------- 素材库 ---------------- */
   let curCat = '全部';
+
+  /* 图标密度：普通（每行 4 个，显示名称）/ 小图标（每行更多，只显示图标）
+     偏好存本机 localStorage，与账号无关，换设备仍是各自的设置 */
+  const ICON_MODE_KEY = 'comic-studio-icon-mode';
+  let iconCompact = false;
+  try { iconCompact = localStorage.getItem(ICON_MODE_KEY) === 'compact'; } catch { /* 无痕模式等 */ }
+
+  function applyIconMode() {
+    $('#paletteGrid').classList.toggle('compact', iconCompact);
+    const btn = $('#btnIconMode');
+    btn.setAttribute('aria-pressed', iconCompact ? 'true' : 'false');
+    btn.title = iconCompact ? '普通模式：每行 4 个，显示素材名' : '小图标模式：每行显示更多素材';
+  }
+
+  $('#btnIconMode').addEventListener('click', () => {
+    iconCompact = !iconCompact;
+    try { localStorage.setItem(ICON_MODE_KEY, iconCompact ? 'compact' : 'normal'); } catch { /* 无痕模式等 */ }
+    applyIconMode();
+  });
+
   function renderPalette() {
     const cats = ['全部', ...new Set(ASSETS.map(a => a.cat))];
     if (!cats.includes(curCat)) curCat = '全部';
@@ -361,7 +381,8 @@
   function switchTab(name) {
     $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
     $$('.tab-body').forEach(b => { b.hidden = b.dataset.panel !== name; });
-    $('#assetCount').hidden = name !== 'assets';
+    /* 数量与图标密度切换只对素材库有意义，草稿页签整组隐藏 */
+    $('#assetHeadRight').hidden = name !== 'assets';
   }
 
   $('.tabs').addEventListener('click', e => {
@@ -1403,6 +1424,7 @@
       console.warn('[assets] 读取失败：' + e.message);
     }
     renderPalette();
+    applyIconMode();
     if (!await load()) loadDemo();
     await loadDrafts();
     renderAll();
