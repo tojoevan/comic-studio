@@ -48,7 +48,7 @@ python3 -m http.server 8788
 comic-studio/
 ├── index.html    # 结构：顶栏 / 素材库 / 画布 / 属性面板
 ├── style.css     # 样式
-├── assets.js     # 22 个内联 SVG 素材（角色/场景/道具/特效）
+├── assets.js     # 33 个内联 SVG 素材（角色/场景/道具/特效）
 └── app.js        # 状态、拖放、编辑、撤销、导出
 ```
 
@@ -61,6 +61,8 @@ comic-studio/
 ```
 
 `cat` 决定素材库分类分组（顶部分类按钮自动出现）。
+
+素材为内联 SVG，`viewBox` 统一 `0 0 100 100`（导出按正方形合成）；需要裁剪的形状（如彩条太空人、黄纹棍）用 `<clipPath>`，注意 `id` 全局唯一，PNG 导出的 data URI 路径同样生效。
 
 ## 已知边界
 
