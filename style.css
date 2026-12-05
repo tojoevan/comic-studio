@@ -124,18 +124,13 @@ body{
 .bd-sep{display:none;position:absolute;left:0;right:0;bottom:0;width:100%;height:8px;pointer-events:none;z-index:1}
 .panel.bd-rough .bd-paper,.panel.bd-rough .bd-line,.panel.bd-rough .bd-sep{display:block}
 .panel-art{position:relative;aspect-ratio:4/3;overflow:hidden;background:#fff}
+/* 序号：三种边框风格统一为「纸面淡批注」——无边框、无背景，只留淡灰数字 */
 .panel-no{
-  position:absolute;left:6px;top:6px;z-index:6;font-size:10px;color:#9aa1ad;
-  background:rgba(255,255,255,.85);border:1px solid var(--line);border-radius:4px;padding:0 5px;
+  position:absolute;left:6px;top:6px;z-index:1;font-size:11px;color:#9aa1ad;
 }
-/* 手绘风格：序号去掉边框与白底，改成纸面上的淡批注。
-   偏移量按墨线几何反推：墨线内缩 3.2% + 描边外扩 ≈ 5.6%（宽向），
+/* 手绘风格另需内缩避墨线：墨线内缩 3.2% + 描边外扩 ≈ 5.6%（宽向），
    高向还要叠加固定 56px 描述区，故取 left 7% / top 9%，各尺寸下都留 4px 以上余量 */
-.panel.bd-rough .panel-no{
-  left:7%;top:9%;
-  background:transparent;border:0;border-radius:0;padding:0;
-  font-size:11px;color:#9aa1ad;z-index:1;
-}
+.panel.bd-rough .panel-no{left:7%;top:9%}
 .caption{
   flex:0 0 auto;width:100%;height:56px;border:0;border-top:2px solid #222;resize:none;overflow:auto;
   padding:8px 10px;font:inherit;font-size:12px;line-height:1.5;color:var(--ink);
