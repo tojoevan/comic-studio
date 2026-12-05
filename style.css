@@ -291,6 +291,24 @@ kbd{
 }
 .auth-switch:hover{text-decoration:underline}
 
+/* ---------- 人机验证 ---------- */
+.auth-human{
+  background:#f7f9fc;border:1px solid var(--line);border-radius:8px;
+  padding:10px 11px;display:flex;flex-direction:column;gap:8px;
+}
+.auth-human-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.auth-human-label{
+  font-size:11px;color:var(--muted);background:#fff;
+  border:1px solid var(--line);border-radius:20px;padding:1px 8px;white-space:nowrap;
+}
+.auth-human-q{
+  font-size:15px;font-weight:700;letter-spacing:.6px;color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+/* 蜜罐：移出可视区但仍在表单里 —— 真看不见，脚本照填 */
+.auth-hp{position:absolute;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0}
+.auth-hp label{display:block;font-size:11px;color:var(--muted)}
+
 /* ---------- 顶栏账号区 ---------- */
 .whoami{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .whoami span{font-size:12px;color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

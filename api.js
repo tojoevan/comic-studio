@@ -33,16 +33,22 @@
           if (location.protocol === 'file:') msg += ' · 当前是本地文件，请改用 http://127.0.0.1:8788/ 打开';
           else msg += ' · 页面不是由 node server.js 提供';
         }
-        throw new Error(msg);
+        const err = new Error(msg);
+        /* 带上原始响应体：人机验证失败时服务端会顺带返回一张新题 */
+        err.data = data;
+        throw err;
       }
       return data;
     },
 
-    register(username, password) {
-      return API.req('POST', '/api/register', { username, password });
+    register(username, password, password2, human) {
+      return API.req('POST', '/api/register', { username, password, password2, ...human });
     },
-    login(username, password) {
-      return API.req('POST', '/api/login', { username, password });
+    login(username, password, human) {
+      return API.req('POST', '/api/login', { username, password, ...human });
+    },
+    challenge(purpose) {
+      return API.req('GET', '/api/challenge?purpose=' + encodeURIComponent(purpose));
     },
     logout() { return API.req('POST', '/api/logout'); },
     me() { return API.req('GET', '/api/me'); },
@@ -65,20 +71,58 @@
   const form = $('#authForm');
   const userInput = $('#authUser');
   const passInput = $('#authPass');
+  const pass2Input = $('#authPass2');
   const errBox = $('#authErr');
   const warnBox = $('#authWarn');
   const switchBtn = $('#authSwitch');
   const submitBtn = $('#authSubmit');
+  const humanQ = $('#authHumanQ');
+  const answerInput = $('#authAnswer');
+  const honeyInput = $('#authHoney');
   let mode = 'login';   // login | register
+
+  /* 当前人机挑战：token 由服务端签发，答案只在服务端比对。
+     题目一次性，失败后服务端会连同错误一起发一张新题（见 applyChallenge）。 */
+  let challenge = null;
+
+  function applyChallenge(ch) {
+    if (!ch || !ch.token) return;
+    challenge = ch;
+    humanQ.textContent = ch.question;
+    answerInput.value = '';
+    answerInput.placeholder = '请输入上面算式的结果';
+  }
+
+  async function loadChallenge(purpose) {
+    try {
+      const r = await API.challenge(purpose);
+      applyChallenge(r.challenge);
+    } catch {
+      humanQ.textContent = '题目加载失败，请刷新页面重试';
+      challenge = null;
+    }
+  }
 
   function setMode(m) {
     mode = m;
-    switchBtn.textContent = m === 'login' ? '没有账号？去注册' : '已有账号？去登录';
+    const isReg = m === 'register';
+    switchBtn.textContent = isReg ? '已有账号？去登录' : '没有账号？去注册';
     errBox.textContent = '';
     errBox.hidden = true;
-    $('#authTitle').textContent = m === 'login' ? '登录' : '注册';
-    passInput.setAttribute('autocomplete', m === 'login' ? 'current-password' : 'new-password');
+    $('#authTitle').textContent = isReg ? '注册' : '登录';
+    $('#authSub').textContent = isReg
+      ? '注册后画布、草稿和素材会存到你的账号里'
+      : '账号用于把画布、草稿和素材同步到你的 SQLite 库';
+    passInput.setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
+    /* 注册才需要确认密码 */
+    pass2Input.hidden = !isReg;
+    passInput.placeholder = isReg ? '密码（至少 6 位）' : '密码';
+    pass2Input.placeholder = '再输一次密码';
+    answerInput.value = '';
+    honeyInput.value = '';
     updateSubmitBtn();
+    /* 题目与用途绑定（登录的题不能拿去注册），切模式必须换题 */
+    loadChallenge(m);
   }
 
   /* 只更新提交按钮文字。单独拆出来：setMode 会清空错误提示，
@@ -96,15 +140,31 @@
     e.preventDefault();
     const username = userInput.value.trim();
     const password = passInput.value;
+    const password2 = pass2Input.value;
     if (!username || !password) return showError('请填写用户名和密码');
+    /* 注册：两次密码必须一致。这条在前端也拦一道，给即时反馈，
+       服务端还会再校验一次（前端校验只是体验，不是安全边界） */
+    if (mode === 'register' && password !== password2) {
+      return showError('两次输入的密码不一致');
+    }
+    if (!challenge) return showError('人机验证题目没加载出来，请刷新页面重试');
+    const answer = answerInput.value.trim();
+    if (!answer) return showError('请先回答人机验证题目');
+
     submitBtn.disabled = true;
     submitBtn.textContent = '处理中…';
+    const human = { challenge: challenge.token, answer, honey: honeyInput.value };
     try {
-      const r = mode === 'login' ? await API.login(username, password) : await API.register(username, password);
+      const r = mode === 'login'
+        ? await API.login(username, password, human)
+        : await API.register(username, password, password2, human);
       /* 登录/注册的响应已经通过 Set-Cookie 下发了会话凭据，
          前端什么都不用存 —— 这是单一凭据方案的关键 */
       API.user = r.user;
       passInput.value = '';
+      pass2Input.value = '';
+      answerInput.value = '';
+      honeyInput.value = '';
       gate.hidden = true;
       showError('');
       document.dispatchEvent(new CustomEvent('comic:ready', { detail: API.user }));
@@ -114,6 +174,12 @@
       if (mode === 'login' && msg.includes('用户名或密码')) msg += '；首次使用请点下方「去注册」';
       if (mode === 'register' && msg.includes('已被占用')) msg += '；可直接点下方「去登录」';
       showError(msg);
+      /* 题目一次性：失败后旧题已作废。服务端在失败响应里带了新题，
+         直接换上；没带（比如网络错误）就重新取一张。 */
+      if (err.data && err.data.challenge) applyChallenge(err.data.challenge);
+      else loadChallenge(mode);
+      /* 答案输入清空，强制重新作答 */
+      answerInput.value = '';
     }
     submitBtn.disabled = false;
     updateSubmitBtn();

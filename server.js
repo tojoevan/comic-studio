@@ -75,14 +75,32 @@ db.exec(`
     mime TEXT,
     ts INTEGER NOT NULL
   );
+  /* 人机验证：挑战题一次性，guard 按 IP+用途记失败次数 */
+  CREATE TABLE IF NOT EXISTS human_challenges(
+    token TEXT PRIMARY KEY,
+    purpose TEXT NOT NULL,
+    a INTEGER NOT NULL,
+    b INTEGER NOT NULL,
+    ts INTEGER NOT NULL,
+    nb INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS auth_guard(
+    id TEXT PRIMARY KEY,
+    failures INTEGER NOT NULL,
+    window_start INTEGER NOT NULL
+  );
   CREATE INDEX IF NOT EXISTS idx_drafts_owner ON drafts(owner);
   CREATE INDEX IF NOT EXISTS idx_assets_owner ON assets(owner);
 `);
 
 /* 老库迁移：sessions 增加 exp 列（绝对过期时间戳） */
 try { db.exec('ALTER TABLE sessions ADD COLUMN exp INTEGER'); } catch { /* 已存在 */ }
+/* 老库迁移：human_challenges 增加 nb 列（最早允许提交时刻） */
+try { db.exec('ALTER TABLE human_challenges ADD COLUMN nb INTEGER'); } catch { /* 已存在 */ }
 /* 历史会话没有 exp，按创建时间补一个绝对过期点 */
 db.exec('UPDATE sessions SET exp = ts + ' + SESSION_ABS_MAX + ' WHERE exp IS NULL');
+/* 历史挑战题没有 nb，补一个「立即可提交」的值 */
+db.exec('UPDATE human_challenges SET nb = ts WHERE nb IS NULL');
 
 const q = {
   userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
@@ -101,6 +119,13 @@ const q = {
   assetById: db.prepare('SELECT id, owner, name, cat, svg, img_path, img_blob, mime FROM assets WHERE id = ?'),
   insertAsset: db.prepare('INSERT INTO assets (id, owner, name, cat, svg, img_path, img_blob, mime, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
   delAsset: db.prepare('DELETE FROM assets WHERE id = ? AND owner = ?'),
+  /* 人机验证：挑战题一次性，guard 按 IP+用途记失败次数 */
+  insertChallenge: db.prepare('INSERT INTO human_challenges (token, purpose, a, b, ts, nb) VALUES (?, ?, ?, ?, ?, ?)'),
+  challengeByToken: db.prepare('SELECT purpose, a, b, ts, nb FROM human_challenges WHERE token = ?'),
+  delChallenge: db.prepare('DELETE FROM human_challenges WHERE token = ?'),
+  pruneChallenges: db.prepare('DELETE FROM human_challenges WHERE ts < ?'),
+  getGuard: db.prepare('SELECT failures, window_start FROM auth_guard WHERE id = ?'),
+  setGuard: db.prepare('INSERT INTO auth_guard (id, failures, window_start) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET failures=excluded.failures, window_start=excluded.window_start'),
 };
 
 /* ---------------- 内置素材种子 ---------------- */
@@ -164,6 +189,138 @@ function authUser(req) {
    只走 HTTPS。Max-Age 每次成功鉴权都重新下发，实现滑动续期。 */
 const cookie = (token, maxAge, secure) =>
   `comic_token=${token}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}; Max-Age=${maxAge}`;
+
+/* ---------------- 人机验证 ---------------- */
+/* 思路：服务端生成一道简单算术题（如 3 + 5），答案只存在服务端。
+   客户端只拿到 token 与题面，提交时把 token 和答案一起送回。
+   - token 一次性：用完即删，防重放
+   - cookie 绑定：token 必须与浏览器里的 comic_chal cookie 一致，
+     防止把别处解出的答案搬过来
+   - 最短作答时间：拿到题立刻提交的一律判失败，挡掉纯脚本
+   - 蜜罐字段：真人看不见，脚本会填
+   - 失败限速：分两类计数
+       · 机器人信号（蜜罐/答太快/算错/缺题）按 IP 计，阈值高
+       · 密码错误按「用户名」计，阈值高
+     分开是因为混在一起会导致「手滑输错几次密码 + 算错两道题」
+     就把正常用户锁死；而同一账号被撞库时，按用户名计才拦得住 */
+
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;   // 题目 5 分钟有效
+const CHALLENGE_MIN_MS = 1000;            // 至少停留 1 秒再提交
+const BOT_WINDOW_MS = 10 * 60 * 1000;     // 机器人信号计数窗口
+const BOT_MAX_FAILS = 15;                 // 窗口内允许的机器人信号次数
+const CRED_WINDOW_MS = 15 * 60 * 1000;    // 密码错误计数窗口
+const CRED_MAX_FAILS = 20;                // 窗口内允许的密码错误次数
+const CHAL_WINDOW_MS = 10 * 60 * 1000;    // 出题频率计数窗口
+const CHAL_MAX_FAILS = 120;               // 窗口内允许的出题次数
+const CHALLENGE_COOKIE = 'comic_chal';
+
+function cookieValue(req, name) {
+  const c = req.headers.cookie || '';
+  const cm = new RegExp('(?:^|;\\s*)' + name + '=([^;]*)').exec(c);
+  return cm ? decodeURIComponent(cm[1]) : null;
+}
+
+/** 生成一道新题。
+    nb = 最早允许提交的时刻。失败后补发的新题沿用原题的 nb，
+    这样「至少停留 1 秒」只在第一次答题时生效，
+    用户改完密码再提交不会被自己拦下来。 */
+function newChallenge(purpose, nb) {
+  q.pruneChallenges.run(Date.now() - CHALLENGE_TTL_MS * 2);
+  const token = crypto.randomBytes(16).toString('hex');
+  const a = 2 + Math.floor(Math.random() * 8);
+  const b = 2 + Math.floor(Math.random() * 8);
+  const now = Date.now();
+  const notBefore = nb || (now + CHALLENGE_MIN_MS);
+  q.insertChallenge.run(token, purpose, a, b, now, notBefore);
+  return { token, question: `${a} + ${b}` };
+}
+
+const challengeCookie = (token, secure) =>
+  `${CHALLENGE_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}; Max-Age=${Math.ceil(CHALLENGE_TTL_MS / 1000)}`;
+const clearChallengeCookie = (secure) =>
+  `${CHALLENGE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}; Max-Age=0`;
+
+/** 取来源 IP。反代后面 X-Forwarded-For 的最后一段才是真实客户端。 */
+function clientIp(req) {
+  const list = String(req.headers['x-forwarded-for'] || '')
+    .split(',').map(s => s.trim()).filter(Boolean);
+  if (list.length) return list[list.length - 1].slice(0, 64);
+  return String(req.socket.remoteAddress || 'unknown').slice(0, 64);
+}
+
+/** 限速键：kind 区分「机器人信号」「密码错误」「出题频率」三类计数 */
+function guardKey(req, kind, scope) {
+  let raw;
+  if (kind === 'cred') raw = `cred:${String(scope || '').toLowerCase()}`;
+  else if (kind === 'chal') raw = `chal:${clientIp(req)}`;
+  else raw = `bot:${clientIp(req)}`;
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32);
+}
+function guardState(key, windowMs) {
+  const row = q.getGuard.get(key);
+  if (!row || Date.now() - row.window_start > windowMs) {
+    return { failures: 0, window_start: Date.now() };
+  }
+  return { failures: row.failures, window_start: row.window_start };
+}
+function bumpGuard(key, windowMs) {
+  const g = guardState(key, windowMs);
+  q.setGuard.run(key, g.failures + 1, g.window_start);
+}
+function resetGuard(key) {
+  q.setGuard.run(key, 0, Date.now());
+}
+
+/** 各限速维度的窗口与阈值 */
+const GUARD_SPEC = {
+  bot: [BOT_WINDOW_MS, BOT_MAX_FAILS],
+  cred: [CRED_WINDOW_MS, CRED_MAX_FAILS],
+  chal: [CHAL_WINDOW_MS, CHAL_MAX_FAILS],
+};
+
+/** 是否已被限速。返回剩余等待分钟数，0 表示没被限。 */
+function guardRemaining(req, kind, scope) {
+  const [win, max] = GUARD_SPEC[kind] || GUARD_SPEC.bot;
+  const g = guardState(guardKey(req, kind, scope), win);
+  if (g.failures < max) return 0;
+  return Math.ceil((win - (Date.now() - g.window_start)) / 60000);
+}
+
+/** 校验一次登录/注册提交携带的人机挑战。
+    返回 { ok, msg, code, nb }，nb 供失败后补发新题时沿用。 */
+function verifyChallenge(req, purpose, body) {
+  const token = String(body.challenge || '');
+  const answer = String(body.answer || '').trim();
+  const honey = String(body.honey || '').trim();
+  if (honey) return { ok: false, msg: '人机验证未通过', code: 'honey' };
+  if (!token || !answer) return { ok: false, msg: '请先完成人机验证', code: 'missing' };
+
+  const cookieToken = cookieValue(req, CHALLENGE_COOKIE);
+  if (!cookieToken || cookieToken !== token) {
+    return { ok: false, msg: '人机验证会话已失效，请重新作答', code: 'bind' };
+  }
+  const row = q.challengeByToken.get(token);
+  if (!row) return { ok: false, msg: '人机验证已失效，请重新作答', code: 'gone' };
+  q.delChallenge.run(token);   // 一次性：用掉即废
+  const nb = row.nb;
+  if (row.purpose !== purpose) {
+    return { ok: false, msg: '人机验证与当前操作不匹配，请重新作答', code: 'purpose', nb };
+  }
+  const age = Date.now() - row.ts;
+  if (age > CHALLENGE_TTL_MS) return { ok: false, msg: '人机验证已超时，请重新作答', code: 'expired', nb };
+  if (Date.now() < nb) return { ok: false, msg: '请先看一眼题目再提交', code: 'too-fast', nb };
+  if (answer !== String(row.a + row.b)) {
+    return { ok: false, msg: '人机验证答案不正确', code: 'wrong-answer', nb };
+  }
+  return { ok: true };
+}
+
+/** 认证失败时顺带发一张新题，前端可以立刻重试，不必再单独取题。 */
+function authFail(res, req, purpose, msg, code, nb) {
+  const ch = newChallenge(purpose, nb);
+  return sendJSON(res, 400, { error: msg, code, challenge: ch },
+    { 'Set-Cookie': challengeCookie(ch.token, isHttps(req)) });
+}
 
 /* ---------------- HTTP 辅助 ---------------- */
 const MIME = {
@@ -245,32 +402,108 @@ async function handleAPI(req, res, url) {
     return sendJSON(res, 403, { error: '跨站请求已拒绝' });
   }
 
+  /* --- 人机验证：取一道新题 ---
+     同源校验：跨站页面虽然因 CORS 读不到响应，但不该无成本地
+     让服务器不停生成挑战题（会往库里写行）。 */
+  if (p === '/api/challenge' && method === 'GET') {
+    if (!originAllowed(req)) return sendJSON(res, 403, { error: '跨站请求已拒绝' });
+    /* 出题频率也限一下，避免被当成写库接口刷 */
+    const chalKey = guardKey(req, 'chal');
+    const chalWait = guardRemaining(req, 'chal');
+    if (chalWait) return sendJSON(res, 429, { error: `请求过于频繁，请 ${chalWait} 分钟后再试` });
+    bumpGuard(chalKey, CHAL_WINDOW_MS);
+    const purpose = url.searchParams.get('purpose') === 'register' ? 'register' : 'login';
+    const ch = newChallenge(purpose);
+    return sendJSON(res, 200, { challenge: ch },
+      { 'Set-Cookie': challengeCookie(ch.token, isHttps(req)) });
+  }
+
   /* --- 账号 --- */
   if (p === '/api/register' && method === 'POST') {
-    const { username, password } = await readJSON(req);
+    const body = await readJSON(req);
+    const { username, password } = body;
     const name = String(username || '').trim();
-    if (!/^[一-龥A-Za-z0-9_-]{2,20}$/.test(name)) return sendJSON(res, 400, { error: '用户名需为 2-20 位中英文、数字、下划线或短横线' });
-    if (String(password || '').length < 6) return sendJSON(res, 400, { error: '密码至少 6 位' });
-    if (q.userByName.get(name)) return sendJSON(res, 409, { error: '用户名已被占用' });
+    const pwd = String(password || '');
+    const pwd2 = String(body.password2 || '');
+
+    /* 限速分两类：机器人信号按 IP 计，密码错误按用户名计。
+       这里先查机器人信号那一类（注册的用户名可能还不存在，
+       不能拿用户名当限速维度）。 */
+    const botKey = guardKey(req, 'bot');
+    const botWait = guardRemaining(req, 'bot');
+    if (botWait) {
+      return authFail(res, req, 'register', `尝试次数过多，请 ${botWait} 分钟后再试`, 'rate-limited');
+    }
+    /* 人机验证先过。题目一次性，无论成败都会消耗掉，
+       所以失败时必须顺带发一张新题，前端才能立刻重试。 */
+    const cv = verifyChallenge(req, 'register', body);
+    if (!cv.ok) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'register', cv.msg, cv.code, cv.nb);
+    }
+
+    if (!/^[一-龥A-Za-z0-9_-]{2,20}$/.test(name)) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'register', '用户名需为 2-20 位中英文、数字、下划线或短横线', 'bad-username', cv.nb);
+    }
+    if (pwd.length < 6) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'register', '密码至少 6 位', 'short-password', cv.nb);
+    }
+    if (pwd !== pwd2) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'register', '两次输入的密码不一致', 'password-mismatch', cv.nb);
+    }
+    if (q.userByName.get(name)) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'register', '用户名已被占用', 'name-taken', cv.nb);
+    }
+    resetGuard(botKey);
     const salt = crypto.randomBytes(16).toString('hex');
-    const info = q.insertUser.run(name, hashPassword(String(password), salt), salt, Date.now());
+    const info = q.insertUser.run(name, hashPassword(pwd, salt), salt, Date.now());
     const uid = Number(info.lastInsertRowid);
     const token = newToken();
     q.insertSession.run(token, uid, Date.now(), Date.now() + SESSION_ABS_MAX);
     /* 只下发 cookie，不回传 token：JS 不需要也不该持有会话凭据 */
     return sendJSON(res, 200, { user: { id: uid, username: name } },
-      { 'Set-Cookie': cookie(token, COOKIE_MAX_AGE, isHttps(req)) });
+      { 'Set-Cookie': [cookie(token, COOKIE_MAX_AGE, isHttps(req)), clearChallengeCookie(isHttps(req))] });
   }
 
   if (p === '/api/login' && method === 'POST') {
-    const { username, password } = await readJSON(req);
-    const u = q.userByName.get(String(username || '').trim());
-    if (!u) return sendJSON(res, 401, { error: '用户名或密码不正确' });
-    if (hashPassword(String(password || ''), u.salt) !== u.pass_hash) return sendJSON(res, 401, { error: '用户名或密码不正确' });
+    const body = await readJSON(req);
+    const { username, password } = body;
+    const name = String(username || '').trim();
+
+    /* 密码错误按用户名限速：撞库针对的是具体账号，
+       同 IP 的其他人不会因为一次手滑被连带锁死。 */
+    const credKey = guardKey(req, 'cred', name);
+    const credWait = guardRemaining(req, 'cred', name);
+    if (credWait) {
+      return authFail(res, req, 'login', `尝试次数过多，请 ${credWait} 分钟后再试`, 'rate-limited');
+    }
+    const botKey = guardKey(req, 'bot');
+    const botWait = guardRemaining(req, 'bot');
+    if (botWait) {
+      return authFail(res, req, 'login', `尝试次数过多，请 ${botWait} 分钟后再试`, 'rate-limited');
+    }
+
+    const cv = verifyChallenge(req, 'login', body);
+    if (!cv.ok) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'login', cv.msg, cv.code, cv.nb);
+    }
+
+    const u = q.userByName.get(name);
+    if (!u || hashPassword(String(password || ''), u.salt) !== u.pass_hash) {
+      bumpGuard(credKey, CRED_WINDOW_MS);
+      return authFail(res, req, 'login', '用户名或密码不正确', 'bad-credential', cv.nb);
+    }
+    resetGuard(credKey);
+    resetGuard(botKey);
     const token = newToken();
     q.insertSession.run(token, u.id, Date.now(), Date.now() + SESSION_ABS_MAX);
     return sendJSON(res, 200, { user: { id: u.id, username: u.username } },
-      { 'Set-Cookie': cookie(token, COOKIE_MAX_AGE, isHttps(req)) });
+      { 'Set-Cookie': [cookie(token, COOKIE_MAX_AGE, isHttps(req)), clearChallengeCookie(isHttps(req))] });
   }
 
   if (p === '/api/logout' && method === 'POST') {

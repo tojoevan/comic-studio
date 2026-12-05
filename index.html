@@ -83,10 +83,23 @@
 <div class="auth-gate" id="authGate" hidden>
   <form class="auth-card" id="authForm">
     <div class="auth-title" id="authTitle">登录</div>
-    <div class="auth-sub">账号用于把画布、草稿和素材同步到你的 SQLite 库</div>
+    <div class="auth-sub" id="authSub">账号用于把画布、草稿和素材同步到你的 SQLite 库</div>
     <div class="auth-warn" id="authWarn" hidden></div>
     <input id="authUser" class="auth-input" placeholder="用户名" autocomplete="username" maxlength="20">
     <input id="authPass" class="auth-input" type="password" placeholder="密码" autocomplete="current-password">
+    <input id="authPass2" class="auth-input" type="password" placeholder="确认密码" autocomplete="new-password" hidden>
+    <div class="auth-human" id="authHuman">
+      <div class="auth-human-head">
+        <span class="auth-human-label">人机验证</span>
+        <span class="auth-human-q" id="authHumanQ">正在加载题目…</span>
+      </div>
+      <input id="authAnswer" class="auth-input" type="text" inputmode="numeric" placeholder="请输入上面算式的结果" autocomplete="off" maxlength="6">
+      <!-- 蜜罐：真人看不到（移出可视区），脚本会照填 -->
+      <div class="auth-hp" aria-hidden="true">
+        <label for="authHoney">请勿填写此项</label>
+        <input id="authHoney" type="text" tabindex="-1" autocomplete="off">
+      </div>
+    </div>
     <div class="auth-err" id="authErr" hidden></div>
     <button id="authSubmit" class="btn primary auth-submit" type="submit">登录</button>
     <button id="authSwitch" class="auth-switch" type="button">没有账号？去注册</button>

@@ -163,9 +163,49 @@ REMOTE
 
 ## 已知的运维边界
 
-- **没有速率限制**：登录/注册接口无防爆破。公网暴露前建议在 Nginx 加
+- **限速是应用层的，不是网关层的**：`auth_guard` 表按维度记失败次数
+  （见下节）。它是**兜底**而非主力，公网暴露建议在 Nginx 再加一层
   `limit_req`（`http` 块 `limit_req_zone $binary_remote_addr zone=comic:10m rate=5r/m;`）。
-- **没有验证码**：同上。
+  两层不冲突：Nginx 拦得更早，应用层负责「按用户名/按 IP」这种 Nginx 表达不了的维度。
 - **密码无找回**：只能删库重注册（`DELETE FROM users WHERE username='xxx'`）。
 - **删素材不清理引用**：删掉已用于画布的素材后，画布仍保留该 `assetId`，渲染会缺图。
 - **单机 SQLite**：无异地备份。备份建议 `sqlite3 data/comic.db ".backup"` 后再 rsync。
+
+## 人机验证与注册防滥用
+
+注册与登录都必须先答对一道**服务端出题**的算术题（如 `3 + 5`）。
+答案只存在服务端，客户端拿到的只有题面和一个一次性 token。
+
+| 层 | 机制 | 实现 |
+|---|---|---|
+| 出题 | `GET /api/challenge?purpose=login\|register` | 服务端生成 `a + b`，答案与题目一起写进 `human_challenges` 表；只回题面与 token，不回答案 |
+| 题目一次性 | 校验时 `DELETE FROM human_challenges WHERE token=?` | 同一张题不能用第二次，挡住「先解一次再重放」 |
+| cookie 绑定 | token 必须与 `comic_chal` cookie 一致 | 防止把别处解出的答案搬过来；cookie 是 `HttpOnly; SameSite=Lax` |
+| 用途绑定 | 表里存 `purpose`，登录的题不能用于注册 | 前端切模式时会重新取题 |
+| 最短作答时间 | 题目记录 `nb`（最早可提交时刻），默认签发后 +1 秒 | 挡住「拿到题立刻提交」的纯脚本 |
+| 蜜罐 | 表单里有个移出屏幕的 `authHoney` 字段 | 真人看不见，脚本会照填 |
+| 失败补题 | 认证失败时响应里带一张新题 + 新 cookie | 题目是一次性的，不补发用户就没法重试；补发题沿用原 `nb`，所以改完密码再提交不会被自己拦下 |
+
+### 限速维度（`auth_guard` 表）
+
+失败计数分三类，**刻意不混在一起**——混在一起会出现
+「手滑输错几次密码 + 算错两道题」就把正常用户锁死：
+
+| 维度 | 键 | 窗口 / 阈值 | 统计什么 |
+|---|---|---|---|
+| `bot` | IP | 10 分钟 / 15 次 | 蜜罐被填、答太快、算错、缺题、题目用途不符 |
+| `cred` | **用户名** | 15 分钟 / 20 次 | 密码错误（撞库针对的是具体账号，按用户名计才拦得住） |
+| `chal` | IP | 10 分钟 / 120 次 | 出题频率，防止被当成写库接口刷 |
+
+### 运维含义
+
+- **改阈值**：改 `server.js` 顶部 `BOT_MAX_FAILS` / `CRED_MAX_FAILS` / `CHAL_MAX_FAILS`。
+- **手动解封某个账号**（比如用户被误锁）：
+  ```bash
+  sqlite3 /www/wwwroot/old.your-domain.example.com/data/comic.db "DELETE FROM auth_guard;"
+  ```
+  该表存的只有哈希键与计数，没有明文 IP，清空即可。
+- **不用清空挑战题**：过期的题会被 `pruneChallenges` 自动清（TTL 10 分钟）。
+- **人机验证是「防机器人注册」不是「防密码爆破」**：密码爆破靠 `cred` 维度的限速，
+  两者是互补的。
+
