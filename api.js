@@ -1,0 +1,126 @@
+/* 四格漫画工作台 —— 前端 API 客户端 + 登录门
+   服务端提供账号与 SQLite 持久化；未登录时不进入工作台 */
+(() => {
+  'use strict';
+  const TOKEN_KEY = 'comic-studio-token';
+  const USER_KEY = 'comic-studio-user';
+
+  const API = {
+    token: localStorage.getItem(TOKEN_KEY) || '',
+    user: null,
+    async req(method, path, body) {
+      const headers = {};
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      if (API.token) headers['Authorization'] = 'Bearer ' + API.token;
+      let res, data = {};
+      try {
+        res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      } catch { throw new Error('连不上服务端，请确认 node server.js 正在运行'); }
+      try { data = await res.json(); } catch { /* 非 JSON 响应 */ }
+      if (!res.ok) {
+        if (res.status === 401) API.token = '';
+        throw new Error(data.error || ('请求失败（HTTP ' + res.status + '）'));
+      }
+      return data;
+    },
+
+    register(username, password) {
+      return API.req('POST', '/api/register', { username, password });
+    },
+    login(username, password) {
+      return API.req('POST', '/api/login', { username, password });
+    },
+    logout() { return API.req('POST', '/api/logout'); },
+    me() { return API.req('GET', '/api/me'); },
+
+    getCanvas() { return API.req('GET', '/api/canvas'); },
+    putCanvas(panels, opts) { return API.req('PUT', '/api/canvas', { panels, opts }); },
+
+    getDrafts() { return API.req('GET', '/api/drafts'); },
+    putDrafts(drafts) { return API.req('PUT', '/api/drafts', { drafts }); },
+
+    getAssets() { return API.req('GET', '/api/assets'); },
+    uploadAsset(name, cat, dataUrl) { return API.req('POST', '/api/assets', { name, cat, dataUrl }); },
+    deleteAsset(id) { return API.req('DELETE', '/api/assets/' + encodeURIComponent(id)); },
+  };
+  window.API = API;
+  try { API.user = JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { API.user = null; }
+
+  /* ---------------- 登录门 ---------------- */
+  const $ = s => document.querySelector(s);
+  const gate = $('#authGate');
+  const form = $('#authForm');
+  const userInput = $('#authUser');
+  const passInput = $('#authPass');
+  const errBox = $('#authErr');
+  const switchBtn = $('#authSwitch');
+  const submitBtn = $('#authSubmit');
+  let mode = 'login';   // login | register
+
+  function setMode(m) {
+    mode = m;
+    submitBtn.textContent = m === 'login' ? '登录' : '注册并登录';
+    switchBtn.textContent = m === 'login' ? '没有账号？去注册' : '已有账号？去登录';
+    errBox.textContent = '';
+    $('#authTitle').textContent = m === 'login' ? '登录' : '注册';
+  }
+
+  function showError(msg) {
+    errBox.textContent = msg;
+    errBox.hidden = !msg;
+  }
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    const username = userInput.value.trim();
+    const password = passInput.value;
+    if (!username || !password) return showError('请填写用户名和密码');
+    submitBtn.disabled = true;
+    submitBtn.textContent = '处理中…';
+    try {
+      const r = mode === 'login' ? await API.login(username, password) : await API.register(username, password);
+      API.token = r.token;
+      API.user = r.user;
+      localStorage.setItem(TOKEN_KEY, API.token);
+      localStorage.setItem(USER_KEY, JSON.stringify(API.user));
+      passInput.value = '';
+      gate.hidden = true;
+      showError('');
+      document.dispatchEvent(new CustomEvent('comic:ready', { detail: API.user }));
+    } catch (err) {
+      showError(err.message);
+    }
+    submitBtn.disabled = false;
+    setMode(mode);
+  }
+
+  /* 有 token 就先试一次；失效则回到登录门 */
+  async function tryRestore() {
+    if (!API.token) return false;
+    try {
+      const r = await API.me();
+      API.user = r.user;
+      return true;
+    } catch {
+      API.token = '';
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      return false;
+    }
+  }
+
+  switchBtn.addEventListener('click', () => setMode(mode === 'login' ? 'register' : 'login'));
+  form.addEventListener('submit', submitAuth);
+
+  window.addEventListener('DOMContentLoaded', async () => {
+    const ok = await tryRestore();
+    if (ok) {
+      gate.hidden = true;
+      document.dispatchEvent(new CustomEvent('comic:ready', { detail: API.user }));
+    } else {
+      gate.hidden = false;
+      setMode('login');
+      userInput.focus();
+    }
+  });
+})();

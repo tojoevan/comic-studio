@@ -255,3 +255,51 @@ kbd{
   .stage{padding:12px;overflow:visible;display:block}
   .comic{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
 }
+
+/* ---------- 登录门 ---------- */
+.auth-gate{
+  position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
+  background:rgba(16,24,40,.42);backdrop-filter:blur(2px);padding:20px;
+}
+.auth-gate[hidden]{display:none}
+.auth-card{
+  width:min(360px,100%);background:var(--panel);border-radius:14px;
+  box-shadow:0 12px 40px rgba(16,24,40,.18);padding:24px;
+  display:flex;flex-direction:column;gap:10px;
+}
+.auth-title{font-size:17px;font-weight:700;letter-spacing:.4px}
+.auth-sub{color:var(--muted);font-size:11px;line-height:1.6;margin-bottom:4px}
+.auth-input{
+  border:1px solid var(--line);border-radius:8px;padding:9px 11px;
+  font:inherit;font-size:13px;color:var(--ink);background:#fff;outline:none;transition:.15s;
+}
+.auth-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(47,109,246,.14)}
+.auth-err{
+  background:#fff6f6;color:var(--danger);border:1px solid #f6d5d6;
+  border-radius:8px;padding:7px 10px;font-size:11px;
+}
+.auth-err[hidden]{display:none}
+.auth-submit{width:100%;padding:9px 12px;font-size:13px;margin-top:2px}
+.auth-switch{
+  border:0;background:transparent;color:var(--accent);cursor:pointer;
+  font:inherit;font-size:12px;padding:4px;
+}
+.auth-switch:hover{text-decoration:underline}
+
+/* ---------- 顶栏账号区 ---------- */
+.whoami{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.whoami span{font-size:12px;color:var(--muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- 素材上传 ---------- */
+.upload-row{
+  display:flex;align-items:center;gap:8px;padding:8px 12px;
+  border-top:1px solid var(--line);
+}
+.asset{position:relative}
+.asset-del{
+  position:absolute;top:2px;right:2px;width:16px;height:16px;padding:0;
+  border:1px solid var(--line);border-radius:50%;background:#fff;color:var(--muted);
+  font-size:12px;line-height:1;cursor:pointer;opacity:0;transition:.15s;
+}
+.asset:hover .asset-del{opacity:1}
+.asset-del:hover{border-color:var(--danger);color:var(--danger);background:#fff6f6}

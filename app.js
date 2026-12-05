@@ -42,38 +42,45 @@
   }
 
   /* ---------------- 持久化 ---------------- */
+  /* 服务端 SQLite 为唯一真源；localStorage 只留一份本机副本作兜底 */
   let saveTimer = null;
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       localStorage.setItem(LS_KEY, JSON.stringify({ panels: state.panels, opts: state.opts }));
       updateDraftStatus();
+      API.putCanvas(state.panels, state.opts).catch(e => console.warn('[canvas] 保存失败：' + e.message));
     }, 250);
   }
-  function load() {
+  async function load() {
+    let data = null;
     try {
-      const raw = localStorage.getItem(LS_KEY);
-      if (!raw) return false;
-      const data = JSON.parse(raw);
-      if (!Array.isArray(data.panels) || data.panels.length !== 4) return false;
-      state.opts = normalizeOpts(data.opts);
-      state.panels = data.panels.map(p => ({
-        caption: p.caption || '',
-        items: (p.items || []).map(it => ({
-          id: it.id || uid(),
-          assetId: it.assetId,
-          x: +it.x || 50, y: +it.y || 50, s: +it.s || 1,
-          rot: +it.rot || 0, flipX: !!it.flipX, flipY: !!it.flipY,
-          bubble: {
-            text: (it.bubble && it.bubble.text) || '',
-            side: (it.bubble && it.bubble.side) || 'top',
-            ox: (it.bubble && typeof it.bubble.ox === 'number') ? it.bubble.ox : null,
-            oy: (it.bubble && typeof it.bubble.oy === 'number') ? it.bubble.oy : null,
-          },
-        })),
-      }));
-      return true;
-    } catch { return false; }
+      const r = await API.getCanvas();
+      data = r.canvas;
+    } catch (e) {
+      console.warn('[canvas] 服务端读取失败：' + e.message);
+    }
+    if (!data) {
+      try { data = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch { data = null; }
+    }
+    if (!data || !Array.isArray(data.panels) || data.panels.length !== 4) return false;
+    state.opts = normalizeOpts(data.opts);
+    state.panels = data.panels.map(p => ({
+      caption: p.caption || '',
+      items: (p.items || []).map(it => ({
+        id: it.id || uid(),
+        assetId: it.assetId,
+        x: +it.x || 50, y: +it.y || 50, s: +it.s || 1,
+        rot: +it.rot || 0, flipX: !!it.flipX, flipY: !!it.flipY,
+        bubble: {
+          text: (it.bubble && it.bubble.text) || '',
+          side: (it.bubble && it.bubble.side) || 'top',
+          ox: (it.bubble && typeof it.bubble.ox === 'number') ? it.bubble.ox : null,
+          oy: (it.bubble && typeof it.bubble.oy === 'number') ? it.bubble.oy : null,
+        },
+      })),
+    }));
+    return true;
   }
 
   /* ---------------- 撤销 / 重做 ---------------- */
@@ -106,6 +113,7 @@
   let curCat = '全部';
   function renderPalette() {
     const cats = ['全部', ...new Set(ASSETS.map(a => a.cat))];
+    if (!cats.includes(curCat)) curCat = '全部';
     $('#cats').innerHTML = cats.map(c =>
       `<div class="cat${c === curCat ? ' on' : ''}" data-cat="${c}">${c}</div>`).join('');
     $('#assetCount').textContent = `${ASSETS.length} 个`;
@@ -114,8 +122,24 @@
     $('#paletteGrid').innerHTML = list.map(a => `
       <div class="asset${a.img ? ' photo' : ''}" draggable="true" data-asset="${a.id}" title="${a.name}${a.img ? '（实拍裁剪）' : ''}">
         ${assetHTML(a)}<span>${a.name}</span>
+        ${a.own ? `<button class="asset-del" data-del="${a.id}" title="删除这个素材">×</button>` : ''}
       </div>`).join('');
   }
+
+  /* 删除自己上传的素材（内置素材不可删） */
+  $('#paletteGrid').addEventListener('click', e => {
+    const del = e.target.closest('[data-del]');
+    if (!del) return;
+    e.preventDefault(); e.stopPropagation();
+    const id = del.dataset.del;
+    const a = ASSET_MAP[id];
+    if (!a || !confirm(`删除素材「${a.name}」？用到了它的画布里会少掉这个素材。`)) return;
+    API.deleteAsset(id).then(() => {
+      setAssets(ASSETS.filter(x => x.id !== id));
+      renderPalette();
+      renderAll();
+    }).catch(err => alert('删除失败：' + err.message));
+  });
 
   $('#cats').addEventListener('click', e => {
     const t = e.target.closest('.cat');
@@ -138,11 +162,31 @@
   let drafts = [];
   let currentDraftId = null;        // 当前正在编辑的草稿：保存时更新它，而不是新增一条
 
-  function loadDrafts() {
+  /* 草稿以服务端为准；本机遗留的旧草稿（升级前留下）一次性询问导入 */
+  function readLocalDrafts() {
     try {
       const arr = JSON.parse(localStorage.getItem(DRAFT_KEY) || '[]');
-      drafts = Array.isArray(arr) ? arr.filter(d => d && d.id && Array.isArray(d.panels)) : [];
-    } catch { drafts = []; }
+      return Array.isArray(arr) ? arr.filter(d => d && d.id && Array.isArray(d.panels)) : [];
+    } catch { return []; }
+  }
+  async function loadDrafts() {
+    let arr = [];
+    try {
+      const r = await API.getDrafts();
+      arr = r.drafts || [];
+    } catch (e) {
+      console.warn('[drafts] 服务端读取失败：' + e.message);
+    }
+    if (!arr.length) {
+      const local = readLocalDrafts();
+      if (local.length && confirm(`本机浏览器里还有 ${local.length} 条旧草稿（升级前留下的），要导入到你的账号吗？`)) {
+        arr = local;
+        saveDrafts();
+      } else {
+        localStorage.removeItem(DRAFT_KEY);
+      }
+    }
+    drafts = arr.filter(d => d && d.id && Array.isArray(d.panels));
     const cur = localStorage.getItem(CUR_DRAFT_KEY);
     currentDraftId = drafts.some(d => d.id === cur) ? cur : null;
     if (currentDraftId) {
@@ -161,6 +205,7 @@
     } catch {
       alert('草稿保存失败：浏览器存储空间不足，请先删除一些草稿');
     }
+    API.putDrafts(drafts).catch(e => console.warn('[drafts] 保存失败：' + e.message));
   }
   const clonePanels = p => JSON.parse(JSON.stringify(p));
   const pad2 = n => String(n).padStart(2, '0');
@@ -1317,14 +1362,57 @@
   });
   window.addEventListener('resize', fitComic);
 
-  /* ---------------- 启动 ---------------- */
-  renderPalette();
-  if (!load()) loadDemo();
-  loadDrafts();
-  renderAll();
-  renderDrafts();
-  fitComic();
-  const firstPanel = document.querySelector('.panel');
-  if (firstPanel) artRO.observe(firstPanel);
-  window.__comic = { state, renderAll, save, fitComic };
+  /* ---------------- 素材上传 / 退出登录 ---------------- */
+  $('#btnUpload').addEventListener('click', () => $('#fileAsset').click());
+  $('#fileAsset').addEventListener('change', async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) { alert('图片不能超过 4MB'); return; }
+    const name = file.name.replace(/\.[^.]+$/, '').slice(0, 30) || '新素材';
+    const dataUrl = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result);
+      fr.onerror = rej;
+      fr.readAsDataURL(file);
+    });
+    const cat = prompt('这个素材归到哪一类？', '道具');
+    if (cat === null) return;
+    try {
+      await API.uploadAsset(name, cat, dataUrl);
+      const r = await API.getAssets();
+      setAssets(r.assets || []);
+      renderPalette();
+    } catch (err) {
+      alert('上传失败：' + err.message);
+    }
+  });
+  $('#btnLogout').addEventListener('click', async () => {
+    try { await API.logout(); } catch { /* 忽略 */ }
+    localStorage.removeItem('comic-studio-token');
+    localStorage.removeItem('comic-studio-user');
+    location.reload();
+  });
+
+  /* ---------------- 启动（登录完成后才进工作台） ---------------- */
+  async function boot() {
+    try {
+      const r = await API.getAssets();
+      setAssets(r.assets || []);
+    } catch (e) {
+      console.warn('[assets] 读取失败：' + e.message);
+    }
+    renderPalette();
+    if (!await load()) loadDemo();
+    await loadDrafts();
+    renderAll();
+    renderDrafts();
+    fitComic();
+    const firstPanel = document.querySelector('.panel');
+    if (firstPanel) artRO.observe(firstPanel);
+    const who = document.getElementById('whoami');
+    if (who && API.user) who.textContent = API.user.username;
+  }
+  document.addEventListener('comic:ready', boot);
+  window.__comic = { state, renderAll, save, fitComic, boot };
 })();

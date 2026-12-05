@@ -3,7 +3,7 @@
 /* 太空人（Among Us 风格）共用身体：胖豆形 + 底部 V 形分腿 */
 const CREW_BODY = 'M50 8C33 8 21 21 21 39V60c0 9 5 15 12 16v12c0 3 2 5 5 5h3c3 0 5-2 5-5v-9h8v9c0 4 2 5 5 5h3c3 0 5-2 5-5V76c7-1 12-7 12-16V39C79 21 67 8 50 8z';
 
-const ASSETS = [
+let ASSETS = [
   // ---- 角色 ----
   { id: 'boy', name: '小男孩', cat: '角色', svg: '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="34" r="21" fill="#ffd9b3" stroke="#222" stroke-width="3"/><path d="M29 33c0-15 9-23 21-23s21 8 21 23c-3-8-10-11-21-11s-18 3-21 11z" fill="#3a2a20"/><circle cx="42" cy="36" r="3" fill="#222"/><circle cx="58" cy="36" r="3" fill="#222"/><path d="M43 47q7 6 14 0" stroke="#222" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M26 100v-13c0-13 11-23 24-23s24 10 24 23v13z" fill="#4a90d9" stroke="#222" stroke-width="3"/></svg>' },
   { id: 'girl', name: '小女孩', cat: '角色', svg: '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="34" r="21" fill="#ffd9b3" stroke="#222" stroke-width="3"/><path d="M28 30c0-14 10-22 22-22s22 8 22 22c0-7-9-11-22-11s-22 4-22 11z" fill="#7b3f2a"/><circle cx="24" cy="45" r="8" fill="#7b3f2a" stroke="#222" stroke-width="3"/><circle cx="76" cy="45" r="8" fill="#7b3f2a" stroke="#222" stroke-width="3"/><circle cx="42" cy="36" r="3" fill="#222"/><circle cx="58" cy="36" r="3" fill="#222"/><path d="M44 47q6 5 12 0" stroke="#222" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M28 100v-13c0-12 10-22 22-22s22 10 22 22v13z" fill="#e8628f" stroke="#222" stroke-width="3"/></svg>' },
@@ -64,4 +64,10 @@ const ASSETS = [
   { id: 'sword-green-shot', name: '绿紫剑', cat: '实拍', img: 'assets-img/sword-green.png' }
 ];
 
-const ASSET_MAP = Object.fromEntries(ASSETS.map(a => [a.id, a]));
+let ASSET_MAP = Object.fromEntries(ASSETS.map(a => [a.id, a]));
+
+/* 登录后素材列表来自服务端（内置 44 条 + 你自己上传的），运行时整体替换 */
+function setAssets(list) {
+  ASSETS = Array.isArray(list) ? list : [];
+  ASSET_MAP = Object.fromEntries(ASSETS.map(a => [a.id, a]));
+}
