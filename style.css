@@ -124,28 +124,33 @@ body{
 }
 
 /* ---------- 右栏 ---------- */
-.ins-body{flex:1 1 auto;overflow:auto;padding:12px}
-.ins-group{margin-bottom:16px}
-.ins-label{font-size:11px;color:var(--muted);margin-bottom:6px}
-.ins-title{font-size:13px;font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:6px}
-.ins-title svg{width:22px;height:22px}
+.ins-body{flex:1 1 auto;overflow:auto;padding:12px 12px 16px}
+.ins-group{margin-bottom:14px}
+.ins-group:last-child{margin-bottom:0}
+.ins-label{font-size:11px;color:var(--muted);margin:0 0 6px;line-height:1.4}
+.ins-title{
+  font-size:13px;font-weight:600;margin:0 0 12px;display:flex;align-items:center;gap:8px;
+}
+.ins-title svg{width:24px;height:24px;flex:0 0 auto}
 .ins-text{
-  width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;
-  font:inherit;font-size:12px;resize:vertical;outline:none;background:#fff;color:var(--ink);
+  width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 8px;min-height:30px;
+  font:inherit;font-size:12px;line-height:1.5;resize:vertical;outline:none;background:#fff;color:var(--ink);
 }
 .ins-text:focus{border-color:var(--accent)}
-.ins-row{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.ins-row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.ins-row:last-child{margin-bottom:0}
 .ins-row select,.ins-row input[type=range]{flex:1;min-width:0}
 .ins-row select{
-  border:1px solid var(--line);border-radius:8px;padding:5px 7px;font:inherit;font-size:12px;
-  background:#fff;color:var(--ink);outline:none;flex:0 0 96px;
+  border:1px solid var(--line);border-radius:8px;padding:0 8px;height:30px;font:inherit;font-size:12px;
+  background:#fff;color:var(--ink);outline:none;flex:0 0 92px;
 }
-.ins-row input[type=range]{accent-color:var(--accent)}
-.ins-row label{font-size:11px;color:var(--muted);flex:0 0 auto}
+.ins-row input[type=range]{accent-color:var(--accent);height:30px;margin:0}
+.ins-row label{font-size:11px;color:var(--muted);flex:0 0 48px;line-height:1.4}
+#sVal{flex:0 0 32px;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .btn-row{display:flex;gap:6px;flex-wrap:wrap}
 .mini{
-  border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 9px;
-  font-size:11px;cursor:pointer;color:var(--ink);
+  border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 9px;
+  font-size:11px;line-height:1.2;cursor:pointer;color:var(--ink);
 }
 .mini:hover{border-color:#c9d0da;background:#fafbfc}
 .mini.del:hover{border-color:var(--danger);color:var(--danger)}
