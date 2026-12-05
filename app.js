@@ -22,19 +22,31 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
   /* ---------------- 状态 ---------------- */
+  const DEFAULT_OPTS = { title: '', showCaption: true, border: 'square' };
   const state = {
     panels: Array.from({ length: 4 }, () => ({ items: [], caption: '' })),
     sel: null,                 // { panel, id }
+    opts: { ...DEFAULT_OPTS },  // 整幅设置：总标题 / 是否显示描述 / 边框风格
   };
   const history = [];
   const redoStack = [];
+
+  /* 整幅设置：容错读取，旧存档缺字段时用默认值 */
+  function normalizeOpts(o) {
+    const b = o && o.border;
+    return {
+      title: (o && typeof o.title === 'string') ? o.title : '',
+      showCaption: o && typeof o.showCaption === 'boolean' ? o.showCaption : true,
+      border: b === 'round' || b === 'rough' ? b : 'square',
+    };
+  }
 
   /* ---------------- 持久化 ---------------- */
   let saveTimer = null;
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      localStorage.setItem(LS_KEY, JSON.stringify({ panels: state.panels }));
+      localStorage.setItem(LS_KEY, JSON.stringify({ panels: state.panels, opts: state.opts }));
       updateDraftStatus();
     }, 250);
   }
@@ -44,6 +56,7 @@
       if (!raw) return false;
       const data = JSON.parse(raw);
       if (!Array.isArray(data.panels) || data.panels.length !== 4) return false;
+      state.opts = normalizeOpts(data.opts);
       state.panels = data.panels.map(p => ({
         caption: p.caption || '',
         items: (p.items || []).map(it => ({
@@ -64,22 +77,27 @@
   }
 
   /* ---------------- 撤销 / 重做 ---------------- */
+  /* 快照同时包含整幅设置（标题 / 描述开关 / 边框风格） */
   function snapshot() {
-    history.push(JSON.stringify(state.panels));
+    history.push(JSON.stringify({ panels: state.panels, opts: state.opts }));
     if (history.length > 60) history.shift();
     redoStack.length = 0;
   }
   function undo() {
     if (!history.length) return;
-    redoStack.push(JSON.stringify(state.panels));
-    state.panels = JSON.parse(history.pop());
+    redoStack.push(JSON.stringify({ panels: state.panels, opts: state.opts }));
+    const s = JSON.parse(history.pop());
+    state.panels = s.panels;
+    state.opts = normalizeOpts(s.opts);
     state.sel = null;
     renderAll();
   }
   function redo() {
     if (!redoStack.length) return;
-    history.push(JSON.stringify(state.panels));
-    state.panels = JSON.parse(redoStack.pop());
+    history.push(JSON.stringify({ panels: state.panels, opts: state.opts }));
+    const s = JSON.parse(redoStack.pop());
+    state.panels = s.panels;
+    state.opts = normalizeOpts(s.opts);
     state.sel = null;
     renderAll();
   }
@@ -216,17 +234,19 @@
       if (dup) { alert(`已存在同名草稿「${name}」，请换个名字`); return; }
       cur.name = name;
       cur.panels = clonePanels(state.panels);
+      cur.opts = { ...state.opts };
       cur.ts = Date.now();
     } else {
       const exist = drafts.find(d => d.name === name);
       if (exist) {
         if (!confirm(`已存在同名草稿「${name}」，用当前画布覆盖它？`)) return;
         exist.panels = clonePanels(state.panels);
+        exist.opts = { ...state.opts };
         exist.ts = Date.now();
         currentDraftId = exist.id;
       } else {
         if (drafts.length >= DRAFT_MAX) { alert(`草稿最多 ${DRAFT_MAX} 条，请先删除旧草稿`); return; }
-        const d = { id: uid(), name, ts: Date.now(), panels: clonePanels(state.panels) };
+        const d = { id: uid(), name, ts: Date.now(), panels: clonePanels(state.panels), opts: { ...state.opts } };
         drafts.unshift(d);
         currentDraftId = d.id;
       }
@@ -246,6 +266,7 @@
     if (!d) return;
     snapshot();                       // 载入可 ⌘Z 撤销
     state.panels = clonePanels(d.panels);
+    state.opts = normalizeOpts(d.opts);
     state.sel = null;
     currentDraftId = d.id;
     const input = $('#draftName');
@@ -322,14 +343,115 @@
 
   /* ---------------- 面板渲染 ---------------- */
   function buildPanels() {
-    $('#comic').innerHTML = state.panels.map((p, i) => `
+    $('#comic').innerHTML = state.panels.map((p, i) => {
+      const sk = sketchSVG(i);
+      return `
       <div class="panel" data-panel="${i}">
         <div class="panel-art" data-panel="${i}">
           <div class="panel-no">${i + 1}</div>
+          ${sk.sep}
         </div>
         <textarea class="caption" data-panel="${i}" rows="2"
           placeholder="第 ${i + 1} 格文字描述…">${escapeHtml(p.caption)}</textarea>
-      </div>`).join('');
+        ${sk.frame}
+      </div>`;
+    }).join('');
+    applyChrome();
+  }
+
+  /* 整幅标题：显示在四格上方，未填写时不占位 */
+  function applyTitle() {
+    const el = $('#comicTitle');
+    if (!el) return;
+    const t = (state.opts.title || '').trim();
+    el.textContent = t;
+    el.hidden = !t;
+  }
+
+  /* 外框样式：是否显示描述 + 边框风格（直角 / 圆角 / 手绘描边） */
+  function applyChrome() {
+    const o = state.opts;
+    $$('.panel').forEach(el => {
+      el.classList.toggle('no-cap', !o.showCaption);
+      el.classList.toggle('bd-round', o.border === 'round');
+      el.classList.toggle('bd-rough', o.border === 'rough');
+    });
+    applyTitle();
+  }
+
+  /* ---------------- 手绘边框 ---------------- */
+  /* 固定种子伪随机，保证每次渲染的抖动一致（不会闪） */
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  /* 生成 0..100 归一化坐标下的抖动矩形：四角 + 每边一条带法向抖动的二次曲线 */
+  function roughFrame(seed) {
+    const rnd = mulberry32((seed * 2654435761) >>> 0);
+    const jit = a => (rnd() * 2 - 1) * a;
+    const m = 3.2;
+    const corners = [[m, m], [100 - m, m], [100 - m, 100 - m], [m, 100 - m]];
+    const pts = corners.map(([x, y]) => [x + jit(1.3), y + jit(1.3)]);
+    const segs = [];
+    for (let i = 0; i < 4; i++) {
+      const a = pts[i], b = pts[(i + 1) % 4];
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const k = jit(2.8);
+      segs.push({ a, c: [mx - dy / len * k, my + dx / len * k], b });
+    }
+    return segs;
+  }
+  /* 手绘分隔线：画面与描述之间的抖动横线，归一化坐标 x 0..100、y 以 5 为中心（0..10 空间）
+     x 范围与墨线内缩一致，避免伸出格外 */
+  function roughLinePoints(seed, x0 = 4, x1 = 96) {
+    const rnd = mulberry32((seed * 40503 + 7) >>> 0);
+    const jit = a => (rnd() * 2 - 1) * a;
+    const pts = [];
+    const N = 6;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      pts.push([x0 + t * (x1 - x0), 5 + jit(1.4)]);
+    }
+    return pts;
+  }
+  function roughLineD(pts) {
+    let d = `M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i], q = pts[i - 1];
+      d += ` Q${((p[0] + q[0]) / 2).toFixed(2)} ${p[1].toFixed(2)} ${p[0].toFixed(2)} ${p[1].toFixed(2)}`;
+    }
+    return d;
+  }
+  function roughD(segs) {
+    const p = segs[0].a;
+    let d = `M${p[0].toFixed(2)} ${p[1].toFixed(2)}`;
+    for (const s of segs) d += ` Q${s.c[0].toFixed(2)} ${s.c[1].toFixed(2)} ${s.b[0].toFixed(2)} ${s.b[1].toFixed(2)}`;
+    return d + ' Z';
+  }
+  /* 画布上的手绘边框覆盖层（默认隐藏，由 .bd-rough 打开）
+     三层：纸白底在下（包整格），墨线在上（压素材），画面底边另有一条手绘分隔线 */
+  function sketchSVG(seed) {
+    const segs = roughFrame(seed);
+    const d = roughD(segs);
+    const sep = roughLineD(roughLinePoints(seed));
+    return {
+      frame: `<svg class="bd-paper" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path d="${d}" fill="#fff"/>
+      </svg>
+      <svg class="bd-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path d="${d}" fill="none" stroke="#222" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        <path d="${d}" fill="none" stroke="#222" stroke-width="1.3" stroke-linecap="round" opacity=".6" vector-effect="non-scaling-stroke" transform="translate(1.1 1.4) scale(.994)"/>
+      </svg>`,
+      sep: `<svg class="bd-sep" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
+        <path d="${sep}" fill="none" stroke="#222" stroke-width="2.4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      </svg>`,
+    };
   }
 
   function escapeHtml(s) {
@@ -439,11 +561,33 @@
     return p ? p.items.find(i => i.id === state.sel.id) || null : null;
   }
 
+  /* 整幅设置分组（标题 / 描述开关 / 边框风格），在右栏顶部常驻 */
+  function globalGroup() {
+    const o = state.opts;
+    return `
+      <div class="ins-group">
+        <div class="ins-label">漫画设置</div>
+        <input class="ins-text" data-f="title" placeholder="漫画标题，如「打工人的一天」" value="${escapeHtml(o.title)}">
+        <div class="ins-row" style="margin-top:8px">
+          <label>描述</label>
+          <label class="chk"><input type="checkbox" data-f="showCaption"${o.showCaption ? ' checked' : ''}><span>显示下方描述</span></label>
+        </div>
+        <div class="ins-row">
+          <label>边框</label>
+          <select data-f="border">
+            ${[['square', '直角'], ['round', '圆角'], ['rough', '手绘风格']].map(([v, t]) =>
+              `<option value="${v}"${o.border === v ? ' selected' : ''}>${t}</option>`).join('')}
+          </select>
+        </div>
+      </div>`;
+  }
+
   function renderInspector() {
     const box = $('#inspectorBody');
     const it = selectedItem();
+    const g = globalGroup();
     if (!it) {
-      box.innerHTML = `
+      box.innerHTML = g + `
         <div class="ins-group">
           <div class="ins-label">当前状态</div>
           <div class="empty">
@@ -470,7 +614,7 @@
       return;
     }
     const a = ASSET_MAP[it.assetId];
-    box.innerHTML = `
+    box.innerHTML = g + `
       <div class="ins-group">
         <div class="ins-title">${a ? assetHTML(a) : ''}<span>${a ? a.name : it.assetId}</span></div>
         <div class="ins-label">冒泡文字</div>
@@ -516,13 +660,22 @@
 
   $('#inspectorBody').addEventListener('focusin', e => {
     const f = e.target.dataset.f;
-    if (f === 'bubble' || f === 's' || f === 'rot') e.target.dataset.snap = '0';
+    if (f === 'bubble' || f === 's' || f === 'rot' || f === 'title') e.target.dataset.snap = '0';
   });
 
   $('#inspectorBody').addEventListener('input', e => {
     const f = e.target.dataset.f;
+    if (!f) return;
+    // 整幅设置：标题
+    if (f === 'title') {
+      if (e.target.dataset.snap !== '1') { e.target.dataset.snap = '1'; snapshot(); }
+      state.opts.title = e.target.value;
+      applyTitle();
+      save();
+      return;
+    }
     const it = selectedItem();
-    if (!f || !it) return;
+    if (!it) return;
     if ((f === 'bubble' || f === 's' || f === 'rot') && e.target.dataset.snap !== '1') {
       e.target.dataset.snap = '1';
       snapshot();
@@ -548,6 +701,21 @@
 
   $('#inspectorBody').addEventListener('change', e => {
     const f = e.target.dataset.f;
+    // 整幅设置：描述开关 / 边框风格
+    if (f === 'showCaption') {
+      snapshot();
+      state.opts.showCaption = e.target.checked;
+      applyChrome();
+      save();
+      return;
+    }
+    if (f === 'border') {
+      snapshot();
+      state.opts.border = e.target.value;
+      applyChrome();
+      save();
+      return;
+    }
     const it = selectedItem();
     if (!it) return;
     if (f === 'side') {
@@ -663,7 +831,7 @@
       kind, el, pi, id, it, panelEl, artEl,
       bubbleEl: kind === 'bubble' ? el : panelEl.querySelector(`.bubble[data-bubble="${id}"]`),
       moved: false,
-      before: JSON.stringify(state.panels),   // 拖拽前的状态，结束时才入栈
+      before: JSON.stringify({ panels: state.panels, opts: state.opts }),   // 拖拽前的状态，结束时才入栈
       offX: e.clientX - (br.left + br.width / 2),
       offY: e.clientY - (br.top + br.height / 2),
       startX: e.clientX, startY: e.clientY,
@@ -840,7 +1008,7 @@
   $('#btnNew').addEventListener('click', newCanvas);
   $('#btnDemo').addEventListener('click', loadDemo);
   $('#btnExportJson').addEventListener('click', () => {
-    download('comic.json', JSON.stringify({ panels: state.panels }, null, 2), 'application/json');
+    download('comic.json', JSON.stringify({ panels: state.panels, opts: state.opts }, null, 2), 'application/json');
   });
   $('#btnImportJson').addEventListener('click', () => $('#fileJson').click());
   $('#fileJson').addEventListener('change', e => {
@@ -866,6 +1034,7 @@
             },
           })),
         }));
+        state.opts = normalizeOpts(data.opts);
         state.sel = null;
         detachDraft();
         renderAll(); save();
@@ -885,7 +1054,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  /* 新建画布：清空四格内容与描述，回到空白画布 */
+  /* 新建画布：清空四格内容与描述，回到空白画布（整幅设置保留） */
   function newCanvas() {
     const hasContent = state.panels.some(p => p.items.length || p.caption.trim());
     if (hasContent && !confirm('新建画布会清空当前四格内容与文字描述，确定继续？\n（可用 ⌘Z 撤销）')) return;
@@ -962,29 +1131,54 @@
     }
   }
 
+  /* 导出用的手绘描边路径：与画布 roughFrame 同一套几何，按导出尺寸换算 */
+  function sketchPath(ctx, x, y, w, h, seed) {
+    const segs = roughFrame(seed);
+    const sx = w / 100, sy = h / 100;
+    ctx.beginPath();
+    ctx.moveTo(x + segs[0].a[0] * sx, y + segs[0].a[1] * sy);
+    for (const s of segs) {
+      ctx.quadraticCurveTo(x + s.c[0] * sx, y + s.c[1] * sy, x + s.b[0] * sx, y + s.b[1] * sy);
+    }
+    ctx.closePath();
+  }
+
   async function exportPNG() {
     const btn = $('#btnExportPng');
     btn.disabled = true; btn.textContent = '导出中…';
     try {
-      const PW = 600, PH = 450, CAP = 60, GAP = 14, M = 14, S = 2;
-      const W = PW * 2 + GAP + M * 2, H = (PH + CAP) * 2 + GAP + M * 2;
+      const PW = 600, PH = 450, GAP = 14, M = 14, S = 2;
+      const o = state.opts;
+      const CAP = o.showCaption ? 60 : 0;            // 描述区高度：整幅统一
+      const title = (o.title || '').trim();
+      const TH = title ? 72 : 0;                    // 标题区高度
+      const W = PW * 2 + GAP + M * 2, H = TH + (PH + CAP) * 2 + GAP + M * 2;
       const cv = document.createElement('canvas');
       cv.width = W * S; cv.height = H * S;
       const ctx = cv.getContext('2d');
       ctx.scale(S, S);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
 
+      // 标题
+      if (title) {
+        ctx.fillStyle = '#1f2430';
+        ctx.font = '700 30px -apple-system, "PingFang SC", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(title, W / 2, M + TH / 2 - 6);
+        ctx.textAlign = 'left';
+      }
+
       const K = PW / (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-w')) || 420);
       const artBase = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--art-base')) || 88;
       for (let pi = 0; pi < 4; pi++) {
         const col = pi % 2, row = (pi / 2) | 0;
-        const ox = M + col * (PW + GAP), oy = M + row * (PH + CAP + GAP);
+        const ox = M + col * (PW + GAP), oy = M + TH + row * (PH + CAP + GAP);
         const p = state.panels[pi];
+        const rough = o.border === 'rough';
 
-        // 画面
+        // 画面底色（手绘风格先铺白卡，描边留到最后画，避免被素材盖住）
         ctx.fillStyle = '#fff'; ctx.fillRect(ox, oy, PW, PH);
-        ctx.strokeStyle = '#222'; ctx.lineWidth = 3;
-        ctx.strokeRect(ox + 1.5, oy + 1.5, PW - 3, PH - 3);
+        if (rough) sketchPath(ctx, ox, oy, PW, PH + CAP, pi), ctx.fillStyle = '#fff', ctx.fill();
 
         // 素材
         for (const it of p.items) {
@@ -1038,15 +1232,42 @@
           lines.forEach((l, i) => ctx.fillText(l, bx + 10, by + 7 + i * 21));
         }
 
-        // 文字描述
-        const cy0 = oy + PH;
-        ctx.fillStyle = '#fbfbfc'; ctx.fillRect(ox, cy0, PW, CAP);
+        // 文字描述（整幅统一开关）
+        if (o.showCaption) {
+          const cy0 = oy + PH;
+          if (!rough) { ctx.fillStyle = '#fbfbfc'; ctx.fillRect(ox, cy0, PW, CAP); }
+          ctx.fillStyle = '#1f2430'; ctx.font = '15px -apple-system, "PingFang SC", sans-serif';
+          // 手绘边框内缩约 3%，文字起始位置要让开墨线
+          const pad = rough ? 28 : 12;
+          const capLines = wrap(ctx, p.caption || '', PW - pad * 2);
+          capLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, ox + pad, cy0 + 10 + i * 21));
+        }
+
+        // 外框：手绘描边 / 圆角 / 直角，统一在内容之后画，避免被素材盖住
         ctx.strokeStyle = '#222'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(ox, cy0); ctx.lineTo(ox + PW, cy0); ctx.stroke();
-        ctx.strokeRect(ox + 1.5, oy + 1.5, PW - 3, PH + CAP - 3);
-        ctx.fillStyle = '#1f2430'; ctx.font = '15px -apple-system, "PingFang SC", sans-serif';
-        const capLines = wrap(ctx, p.caption || '', PW - 24);
-        capLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, ox + 12, cy0 + 10 + i * 21));
+        if (rough) {
+          sketchPath(ctx, ox, oy, PW, PH + CAP, pi); ctx.stroke();
+        } else if (o.border === 'round') {
+          roundRect(ctx, ox + 1.5, oy + 1.5, PW - 3, PH + CAP - 3, 18 * K); ctx.stroke();
+        } else {
+          ctx.strokeRect(ox + 1.5, oy + 1.5, PW - 3, PH + CAP - 3);
+        }
+        // 画面与描述之间的分隔线
+        if (o.showCaption) {
+          ctx.strokeStyle = '#222'; ctx.lineWidth = 3;
+          if (rough) {
+            const pts = roughLinePoints(pi);
+            ctx.beginPath();
+            pts.forEach((pt, i) => {
+              const px = ox + pt[0] / 100 * PW;
+              const py = oy + PH + (pt[1] - 5) * 0.8;   // 以画面底边为中心，上下抖动约 ±1px
+              i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+          } else {
+            ctx.beginPath(); ctx.moveTo(ox, oy + PH); ctx.lineTo(ox + PW, oy + PH); ctx.stroke();
+          }
+        }
       }
 
       try {
