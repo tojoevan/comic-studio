@@ -320,6 +320,10 @@ kbd{
   .bubble.side-top::after,.bubble.side-bottom::after{margin-left:-6px}
   .bubble.side-left::after,.bubble.side-right::after{margin-top:-6px}
 }
+@media (max-width:600px){
+  /* 手机窄屏四格改为单列 4 行；600–820px（PAD）仍保持两格一行 */
+  .comic{grid-template-columns:minmax(0,1fr)}
+}
 
 /* ---------- 登录门 ---------- */
 .auth-gate{
