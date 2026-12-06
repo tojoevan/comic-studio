@@ -1252,15 +1252,15 @@
         if (rough) sketchPath(ctx, ox, oy, PW, PH + CAP, pi), ctx.fillStyle = '#fff', ctx.fill();
 
         // 序号：页面由 .panel-no 渲染，导出是纯 Canvas 重绘，需单独补画
-        // 位置对齐 CSS：普通 left/top 6px（按设计格宽 420 缩放），手绘 left 7% / top 9%
-        // 不能用 K（=PW/--panel-w）：单列布局下 --panel-w 是按双列反推的虚高值，
-        // 会让普通边框序号在手机导出时偏内一倍，与手绘边框位置不一致。
+        // 位置对齐 CSS：普通 6px / 圆角 12px（避开弧线）/ 手绘 7% 9%
+        // 按设计格宽 420 缩放，不能用 K（=PW/--panel-w）：单列下 --panel-w 虚高会让序号偏内。
         const noK = PW / 420;
-        ctx.fillStyle = '#9aa1ad';
-        ctx.font = '15px -apple-system, "PingFang SC", sans-serif';
+        const noInset = (o.border === 'round' ? 12 : 6) * noK;
+        ctx.fillStyle = '#737b8a';
+        ctx.font = '18px -apple-system, "PingFang SC", sans-serif';
         ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-        ctx.fillText(String(pi + 1), rough ? ox + PW * 0.07 : ox + 6 * noK,
-                     rough ? oy + PH * 0.09 : oy + 6 * noK);
+        ctx.fillText(String(pi + 1), rough ? ox + PW * 0.07 : ox + noInset,
+                     rough ? oy + PH * 0.09 : oy + noInset);
 
         // 素材
         for (const it of p.items) {

@@ -163,8 +163,10 @@ body{
 .panel-art{position:relative;aspect-ratio:4/3;overflow:hidden;background:#fff}
 /* 序号：三种边框风格统一为「纸面淡批注」——无边框、无背景，只留淡灰数字 */
 .panel-no{
-  position:absolute;left:6px;top:6px;z-index:1;font-size:11px;color:#9aa1ad;
+  position:absolute;left:6px;top:6px;z-index:1;font-size:13px;color:#737b8a;
 }
+/* 圆角风格内缩避开弧线：18px 圆角在 45° 方向距角点仅约 5px，6px 会贴线 */
+.panel.bd-round .panel-no{left:12px;top:12px}
 /* 手绘风格另需内缩避墨线：墨线内缩 3.2% + 描边外扩 ≈ 5.6%（宽向），
    高向还要叠加固定 36px 描述区，故取 left 7% / top 9%，各尺寸下都留 4px 以上余量 */
 .panel.bd-rough .panel-no{left:7%;top:9%}
