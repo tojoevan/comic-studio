@@ -44,8 +44,8 @@
 
 添加后点 **「启动」**。
 
-> 注意：**域名填 cosmic 不是 comic**。项目目录名仍是 `old.your-domain.example.com`（历史遗留，
-> 不用改），但对外域名和证书都是 `your-domain.example.com`。
+> 注意：**对外域名与项目目录名可以不同**。目录名是站点创建时的历史遗留，不必强改；
+> 但对外域名、证书绑定要与面板里填的一致。
 
 ## 第三步：配置 SSL
 
@@ -103,5 +103,5 @@ ssh -p YOUR_SSH_PORT root@YOUR_SERVER_IP 'chown -R www:www /www/wwwroot/old.your
 - **改项目名要连带迁移证书**：证书目录名 = 项目名，改名后需把
   `cert/旧名/` 复制到 `cert/新名/`。
 - **删站点会连带删 `data/`**：面板删站点可能清理站点根目录，务必先备份数据库。
-- **登录注册无限流、无验证码**：公网暴露，建议在面板 WAF 或 nginx 加限流。
+- **限流与验证在应用层**：人机验证 + `auth_guard` 计数已实现，公网暴露建议在面板 WAF 或 nginx 再加一层网关限流。
 - **单机 SQLite 无异地备份**：备份用 `sqlite3 data/comic.db ".backup"` 再取回。

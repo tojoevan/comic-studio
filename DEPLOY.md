@@ -1,9 +1,9 @@
 # 部署说明（生产环境）
 
-线上地址：**https://your-domain.example.com**
+示例线上地址：**https://your-domain.example.com**
 
-> ⚠️ 域名是 **cosmic**，不是 comic。2026-12-06 起 comic 域名已废弃（DNS 已删、证书与
-> acme.sh 账户已清理）。历史文档里凡出现 `old.your-domain.example.com` 的部署信息均已失效。
+> ⚠️ 对外域名与项目目录名可以不同。换域名后要同步清理旧域名的 DNS、证书与 acme.sh
+> 账户，否则旧证书会持续续期并写回废弃目录。
 
 ## 部署架构
 
@@ -29,7 +29,7 @@
 
 | 项 | 值 |
 |---|---|
-| 站点 id | 13 |
+| 站点 id | <面板分配> |
 | 项目名 | `comic_example_com`（面板强制 `^\w+$`，不能带点） |
 | 项目类型 | Node |
 | 项目目录 | `/www/wwwroot/old.your-domain.example.com` |
