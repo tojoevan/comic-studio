@@ -580,8 +580,13 @@
     const ar = { width: artEl.offsetWidth, height: artEl.offsetHeight };
     const br = el.getBoundingClientRect();
     const c = bubbleCenterPx(it, pr, ar, br);
-    el.style.left = (c.x / pr.width * 100) + '%';
-    el.style.top = (c.y / pr.height * 100) + '%';
+    // 窄屏格子变小后，贴边的气泡会被 .panel-art 的 overflow:hidden 裁掉。
+    // 把中心 clamp 在格内（留 4px），保证整段文字完整可见。
+    const pad = 4;
+    const x = Math.max(br.width / 2 + pad, Math.min(pr.width - br.width / 2 - pad, c.x));
+    const y = Math.max(br.height / 2 + pad, Math.min(pr.height - br.height / 2 - pad, c.y));
+    el.style.left = (x / pr.width * 100) + '%';
+    el.style.top = (y / pr.height * 100) + '%';
   }
 
   /* 气泡中心在格内的像素坐标：自由定位用偏移，四向时贴素材外沿 */

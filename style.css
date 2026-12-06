@@ -314,7 +314,11 @@ kbd{
   .comic-wrap{width:100%;max-width:100%}
   .comic{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
   /* 画布撑满后格子变宽，气泡上限也要跟着放开（原按 --panel-w 反推只有 ~68px） */
-  .bubble{max-width:min(42vw,200px)}
+  .bubble{max-width:min(42vw,200px);font-size:11px;padding:4px 7px}
+  .bubble textarea{font-size:11px}
+  .bubble::after{border-width:6px}
+  .bubble.side-top::after,.bubble.side-bottom::after{margin-left:-6px}
+  .bubble.side-left::after,.bubble.side-right::after{margin-top:-6px}
 }
 
 /* ---------- 登录门 ---------- */
