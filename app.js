@@ -1251,6 +1251,14 @@
         ctx.fillStyle = '#fff'; ctx.fillRect(ox, oy, PW, PH);
         if (rough) sketchPath(ctx, ox, oy, PW, PH + CAP, pi), ctx.fillStyle = '#fff', ctx.fill();
 
+        // 序号：页面由 .panel-no 渲染，导出是纯 Canvas 重绘，需单独补画
+        // 位置对齐 CSS：普通 left/top 6px（按格宽缩放），手绘 left 7% / top 9%
+        ctx.fillStyle = '#9aa1ad';
+        ctx.font = '15px -apple-system, "PingFang SC", sans-serif';
+        ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+        ctx.fillText(String(pi + 1), rough ? ox + PW * 0.07 : ox + 6 * K,
+                     rough ? oy + PH * 0.09 : oy + 6 * K);
+
         // 素材
         for (const it of p.items) {
           const a = ASSET_MAP[it.assetId];
