@@ -110,7 +110,7 @@ REMOTE
 - 查面板 SSL 记录：
   ```bash
   sqlite3 /www/server/panel/data/db/ssl_data.db \
-    "select id,subject,dns,not_after from ssl_info where subject like '%cosmic%'"
+    "select id,subject,dns,not_after from ssl_info where subject like '%comic%'"
   ```
 
 ## 已清理的历史遗留（2026-12-06）
