@@ -89,6 +89,15 @@ db.exec(`
     failures INTEGER NOT NULL,
     window_start INTEGER NOT NULL
   );
+  /* 重置登记：忘记密码的人留下用户名+邮箱，由管理员手工核对后发邮件。
+     不收新密码、不自动改密、不自动发信——服务端只做记录。 */
+  CREATE TABLE IF NOT EXISTS reset_requests(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    email TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0
+  );
   CREATE INDEX IF NOT EXISTS idx_drafts_owner ON drafts(owner);
   CREATE INDEX IF NOT EXISTS idx_assets_owner ON assets(owner);
 `);
@@ -126,6 +135,7 @@ const q = {
   pruneChallenges: db.prepare('DELETE FROM human_challenges WHERE ts < ?'),
   getGuard: db.prepare('SELECT failures, window_start FROM auth_guard WHERE id = ?'),
   setGuard: db.prepare('INSERT INTO auth_guard (id, failures, window_start) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET failures=excluded.failures, window_start=excluded.window_start'),
+  insertReset: db.prepare('INSERT INTO reset_requests (username, email, ts) VALUES (?, ?, ?)'),
 };
 
 /* ---------------- 内置素材种子 ---------------- */
@@ -412,7 +422,8 @@ async function handleAPI(req, res, url) {
     const chalWait = guardRemaining(req, 'chal');
     if (chalWait) return sendJSON(res, 429, { error: `请求过于频繁，请 ${chalWait} 分钟后再试` });
     bumpGuard(chalKey, CHAL_WINDOW_MS);
-    const purpose = url.searchParams.get('purpose') === 'register' ? 'register' : 'login';
+    const want = url.searchParams.get('purpose');
+    const purpose = want === 'register' || want === 'reset' ? want : 'login';
     const ch = newChallenge(purpose);
     return sendJSON(res, 200, { challenge: ch },
       { 'Set-Cookie': challengeCookie(ch.token, isHttps(req)) });
@@ -504,6 +515,38 @@ async function handleAPI(req, res, url) {
     q.insertSession.run(token, u.id, Date.now(), Date.now() + SESSION_ABS_MAX);
     return sendJSON(res, 200, { user: { id: u.id, username: u.username } },
       { 'Set-Cookie': [cookie(token, COOKIE_MAX_AGE, isHttps(req)), clearChallengeCookie(isHttps(req))] });
+  }
+
+  /* 重置登记：只记录用户名+邮箱，供管理员手工核对发信。
+     不检查用户名是否存在（避免账号枚举），不收密码，不改库里的凭据。 */
+  if (p === '/api/reset-request' && method === 'POST') {
+    if (!originAllowed(req)) return sendJSON(res, 403, { error: '跨站请求已拒绝' });
+    const body = await readJSON(req);
+    const botKey = guardKey(req, 'bot');
+    const botWait = guardRemaining(req, 'bot');
+    if (botWait) return sendJSON(res, 429, { error: `尝试次数过多，请 ${botWait} 分钟后再试` });
+
+    const cv = verifyChallenge(req, 'reset', body);
+    if (!cv.ok) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'reset', cv.msg, cv.code, cv.nb);
+    }
+
+    const name = String(body.username || '').trim();
+    const email = String(body.email || '').trim();
+    if (!/^[一-龥A-Za-z0-9_-]{2,20}$/.test(name)) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'reset', '用户名需为 2-20 位中英文、数字、下划线或短横线', 'bad-username', cv.nb);
+    }
+    if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      bumpGuard(botKey, BOT_WINDOW_MS);
+      return authFail(res, req, 'reset', '请填写有效的邮箱地址', 'bad-email', cv.nb);
+    }
+    resetGuard(botKey);
+    /* 同一用户名+邮箱短时间内重复提交只留一条，避免刷库 */
+    const recent = db.prepare('SELECT id FROM reset_requests WHERE username = ? AND email = ? AND ts > ?').get(name, email, Date.now() - 24 * 60 * 60 * 1000);
+    if (!recent) q.insertReset.run(name, email, Date.now());
+    return sendJSON(res, 200, { ok: true });
   }
 
   if (p === '/api/logout' && method === 'POST') {

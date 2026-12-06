@@ -29,6 +29,7 @@ body{
   padding:6px 12px;border-radius:8px;font-size:12px;cursor:pointer;transition:.15s;white-space:nowrap;
 }
 .btn:hover{border-color:#c9d0da;background:#fafbfc}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.primary:hover{background:#2560e0}
 .btn.danger:hover{border-color:var(--danger);color:var(--danger);background:#fff6f6}

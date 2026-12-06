@@ -583,8 +583,10 @@
     // 窄屏格子变小后，贴边的气泡会被 .panel-art 的 overflow:hidden 裁掉。
     // 把中心 clamp 在格内（留 4px），保证整段文字完整可见。
     const pad = 4;
+    // 底部额外留白：避免气泡贴住画面与描述的分隔线（导出侧同样处理，保持一致）
+    const padBottom = 32;
     const x = Math.max(br.width / 2 + pad, Math.min(pr.width - br.width / 2 - pad, c.x));
-    const y = Math.max(br.height / 2 + pad, Math.min(pr.height - br.height / 2 - pad, c.y));
+    const y = Math.max(br.height / 2 + pad, Math.min(pr.height - br.height / 2 - padBottom, c.y));
     el.style.left = (x / pr.width * 100) + '%';
     el.style.top = (y / pr.height * 100) + '%';
   }
@@ -1307,7 +1309,8 @@
             else { bx = cx - bw / 2; by = cy - size / 2 - bh - 10; }
           }
           bx = clamp(bx, ox + 4, ox + PW - bw - 4);
-          by = clamp(by, oy + 4, oy + PH - bh - 4);
+          // 底部多留 12px：气泡贴着画面/描述分隔线不好看（页面侧同样留白，保持一致）
+          by = clamp(by, oy + 4, oy + PH - bh - 28);
           ctx.fillStyle = '#fff'; ctx.strokeStyle = '#222'; ctx.lineWidth = 2.5;
           roundRect(ctx, bx, by, bw, bh, 12); ctx.fill(); ctx.stroke();
           ctx.fillStyle = '#111';

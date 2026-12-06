@@ -158,6 +158,15 @@ REMOTE
     "DELETE FROM sessions WHERE owner=(SELECT id FROM users WHERE username='xxx');"
   ```
   下次该用户的请求会收到 401 并被清掉 cookie。
+- **处理重置登记**（`about.html` 提交的用户名 + 邮箱）：
+  ```bash
+  # 查看待处理登记
+  sqlite3 /www/wwwroot/old.your-domain.example.com/data/comic.db \
+    "SELECT id,username,email,datetime(ts/1000,'unixepoch') FROM reset_requests WHERE done=0 ORDER BY ts;"
+  # 手工核对邮箱后，用 tools/reset-password.js 改密并记下 done
+  ```
+  服务端只登记不自动改密、不发邮件；核对无误后用 tools 脚本设新密码，手工发邮件告知用户，
+  最后 `UPDATE reset_requests SET done=1 WHERE id=<登记id>;`。
 - **本地 http 调试**时 cookie 不带 `Secure`（服务端按 `X-Forwarded-Proto`/`X-Scheme`
   判断），线上反代后自动带上。
 

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>关于 · 四格漫画工作台</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#f2c518">
+<link rel="stylesheet" href="style.css">
+<style>
+.about-page{max-width:720px;margin:0 auto;padding:28px 20px 48px;line-height:1.7}
+.about-page h1{font-size:22px;margin:0 0 4px}
+.about-page h2{font-size:15px;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.about-page p,.about-page li{font-size:13px;color:var(--ink)}
+.about-page .lead{color:var(--muted);font-size:12px;margin:0 0 18px}
+.about-page ul{margin:6px 0;padding-left:20px}
+.about-page li{margin:4px 0}
+.about-page code{background:#f2f5fa;border-radius:4px;padding:1px 5px;font-size:12px}
+.about-back{display:inline-block;margin-bottom:16px;font-size:12px}
+.reset-card{max-width:420px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-top:8px}
+.reset-card .auth-submit{margin-top:6px}
+.reset-card .auth-hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+</style>
+</head>
+<body>
+<main class="about-page">
+  <a class="about-back" href="/">← 返回工作台</a>
+  <h1>🎬 四格漫画工作台</h1>
+  <p class="lead">一个零构建、零 npm 依赖的四格漫画编辑器 · MIT 开源</p>
+
+  <h2>关于这个项目</h2>
+  <p>这是一个可以自由创作四格漫画的小工具：从素材库拖拽人物、道具到格子，写每格的文字描述，给素材加冒泡文字，调好边框和标题，然后导出 PNG 或 JSON。画布、草稿和上传的素材都按账号存在服务端 SQLite，换设备登录也能接着编。</p>
+  <ul>
+    <li><strong>零构建</strong>：前端是原生 HTML / CSS / JS，无需打包；后端用 Node 22+ 内置的 <code>node:sqlite</code>，无需 npm 依赖。</li>
+    <li><strong>本地优先</strong>：<code>node server.js</code> 即可运行，浏览器打开 <code>http://127.0.0.1:8788/</code>。</li>
+    <li><strong>账号隔离</strong>：注册登录后数据按账号分开保存；密码加盐哈希，不存明文。</li>
+    <li><strong>开源</strong>：MIT 协议，源码见 GitHub 仓库 <code>tojoevan/comic-studio</code>。</li>
+  </ul>
+
+  <h2>忘记密码？重置登记</h2>
+  <p>忘记密码时，在这里登记你的<strong>用户名</strong>和<strong>注册时用的邮箱</strong>。管理员核对后会手工重置密码，并把新密码发到这个邮箱。请注意：</p>
+  <ul>
+    <li>本页<strong>不收新密码、不自动改密、不自动发信</strong>，只保存一条登记记录，等待人工处理。</li>
+    <li>请填写你希望接收重置邮件的邮箱；当初注册没有留邮箱也没关系，填一个你能收信的常用邮箱即可，管理员会结合用户名核对。</li>
+    <li>登记不会校验用户名是否存在，也不会立即改变任何账号状态。</li>
+  </ul>
+
+  <form class="reset-card" id="resetForm">
+    <div class="auth-title">重置登记</div>
+    <div class="auth-sub">提交后由管理员手工核对处理，通常需要一些时间。</div>
+    <input id="resetUser" class="auth-input" placeholder="用户名" autocomplete="username" maxlength="20" required>
+    <input id="resetEmail" class="auth-input" type="email" placeholder="接收重置邮件的邮箱" autocomplete="email" maxlength="120" required>
+    <div class="auth-human">
+      <div class="auth-human-head">
+        <span class="auth-human-label">人机验证</span>
+        <span class="auth-human-q" id="resetQ">正在加载题目…</span>
+      </div>
+      <input id="resetAnswer" class="auth-input" type="text" inputmode="numeric" placeholder="请输入上面算式的结果" autocomplete="off" maxlength="6">
+      <div class="auth-hp" aria-hidden="true">
+        <label for="resetHoney">请勿填写此项</label>
+        <input id="resetHoney" type="text" tabindex="-1" autocomplete="off">
+      </div>
+    </div>
+    <div class="auth-err" id="resetErr" hidden></div>
+    <div class="auth-warn" id="resetOk" hidden></div>
+    <button id="resetSubmit" class="btn primary auth-submit" type="submit">提交登记</button>
+    <button class="auth-switch" type="button" onclick="location.href='/'">返回工作台</button>
+  </form>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  let challenge = null;
+
+  async function req(method, path, body) {
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetch(path, {
+      method, headers, credentials: 'same-origin',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    let data = {};
+    try { data = await res.json(); } catch { /* ignore */ }
+    return { ok: res.ok, data };
+  }
+
+  function showErr(msg) {
+    const el = $('#resetErr');
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+  function showOk(msg) {
+    const el = $('#resetOk');
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+
+  async function loadChallenge(nb) {
+    const r = await req('GET', '/api/challenge?purpose=reset');
+    if (r.ok && r.data.challenge) {
+      challenge = r.data.challenge;
+      $('#resetQ').textContent = challenge.question + ' = ?';
+      if (nb) challenge.nb = nb;   // 失败补题沿用原最短作答时刻
+    } else {
+      $('#resetQ').textContent = '题目加载失败，请刷新页面';
+    }
+  }
+
+  $('#resetForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    showErr(''); showOk('');
+    if (!challenge) { showErr('题目还没加载好，请稍候'); return; }
+    const btn = $('#resetSubmit');
+    btn.disabled = true; btn.textContent = '提交中…';
+    try {
+      const r = await req('POST', '/api/reset-request', {
+        username: $('#resetUser').value.trim(),
+        email: $('#resetEmail').value.trim(),
+        challenge: challenge.token,
+        answer: $('#resetAnswer').value.trim(),
+        honey: $('#resetHoney').value,
+      });
+      if (r.ok) {
+        $('#resetUser').value = ''; $('#resetEmail').value = ''; $('#resetAnswer').value = '';
+        showOk('登记已提交。管理员核对后会手工重置并发邮件，请留意收件箱。');
+        await loadChallenge();
+      } else {
+        showErr(r.data.error || '提交失败，请重试');
+        if (r.data.challenge) {
+          challenge = r.data.challenge;
+          $('#resetQ').textContent = challenge.question + ' = ?';
+        } else {
+          await loadChallenge();
+        }
+      }
+    } catch {
+      showErr('连不上服务端，请确认服务正在运行');
+    } finally {
+      btn.disabled = false; btn.textContent = '提交登记';
+    }
+  });
+
+  loadChallenge();
+})();
+</script>
+</body>
+</html>
