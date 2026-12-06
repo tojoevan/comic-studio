@@ -9,6 +9,10 @@
 
 **在线体验**：见仓库主页的 Website 字段（公开实例，需 HTTPS 访问）。
 
+![四格漫画工作台界面](docs/screenshot-desktop.jpg)
+
+*界面示意：左侧素材库拖拽取素材 · 中间四格画布（示例漫画「打工人的一天」）· 右侧属性面板设置漫画标题、描述与边框。顶栏可新建画布、载入示例、导出 PNG / JSON。*
+
 ## 运行
 
 ```bash
@@ -146,6 +150,8 @@ comic-studio/
 ├── LICENSE       # MIT 许可证
 ├── DEPLOY.md     # 生产部署说明（架构 / 鉴权 / 限速 / 运维边界）
 ├── DEPLOY-BT.md  # 宝塔面板 Node 项目配置指南
+├── docs/         # 文档截图
+│   └── screenshot-desktop.jpg  # 桌面端界面图示
 ├── favicon.svg   # 主图标：黄色太空人（矢量，Chrome/Edge/Firefox）
 ├── favicon.ico   # 兜底图标：16/32/48/64 四尺寸（IE11 / 旧 Edge）
 ├── favicon-mask.svg # Safari「固定到标签页」专用单色剪影（面罩镂空）
